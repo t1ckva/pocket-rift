@@ -7,6 +7,13 @@ public static class GoldBank
     public static int Gold { get; private set; }
     public static event Action<int> Changed;
 
+    /// <summary>Sets the gold (start of a match). Also resets after a domain-reload-free Play Mode.</summary>
+    public static void Set(int amount)
+    {
+        Gold = amount;
+        Changed?.Invoke(Gold);
+    }
+
     public static void Add(int amount)
     {
         Gold += amount;

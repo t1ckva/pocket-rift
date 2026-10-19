@@ -50,11 +50,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -5635648308888094064, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_StaticEditorFlags
-      value: 22
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -4889271328348090523, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_StaticEditorFlags
-      value: 22
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -2333668015826065791, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_CastShadows
@@ -62,11 +62,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -900840116002235059, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_StaticEditorFlags
-      value: 22
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: -674449036139524865, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_StaticEditorFlags
-      value: 22
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_Name
@@ -74,11 +74,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1305172886081777767, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_StaticEditorFlags
-      value: 22
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6572683484597976625, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       propertyPath: m_StaticEditorFlags
-      value: 22
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -87,6 +87,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 531124782532360200}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 5538000777187081009}
     - targetCorrespondingSourceObject: {fileID: 8655338913766047104, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 4705607663292079514}
@@ -211,6 +214,22 @@ MonoBehaviour:
   tableLength: 1
   floorLength: 3
   baseMarker: {fileID: 1153251282352596778}
+--- !u!114 &5538000777187081009
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1992291402023655550}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce2f1a8a44a1c3e4f8383730db62ea29, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BuildGrid
+  groundName: Ground
+  buildableSurfaces:
+  - Ground
+  - Pebbles
 --- !u!4 &2053382992814621785 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 799520168667062646, guid: 5ad6c96c0f0a2744394b793007e8f61f, type: 3}

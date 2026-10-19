@@ -43,10 +43,15 @@ public class DesktopTestMode : MonoBehaviour
         eyeCamera.clearFlags = CameraClearFlags.SolidColor;
         eyeCamera.backgroundColor = background;
 
+        // controller models sit inside the camera without tracking - hide them
+        foreach (var helper in rig.GetComponentsInChildren<OVRControllerHelper>(true))
+            helper.gameObject.SetActive(false);
+
         var mruk = MRUK.Instance;
         if (mruk != null)
             mruk.RegisterSceneLoadedCallback(OnRoomLoaded);
-        rig.position = new Vector3(0f, eyeHeight, 0f);
+        pitch = 25f;    // look slightly down, towards tables
+        rig.SetPositionAndRotation(new Vector3(0f, eyeHeight, 0f), Quaternion.Euler(pitch, yaw, 0f));
     }
 
     void OnRoomLoaded()
@@ -97,6 +102,6 @@ public class DesktopTestMode : MonoBehaviour
         if (!Active) return;
         GUI.Label(new Rect(12, 10, 900, 22),
             "DESKTOP TEST (no headset):  RMB + mouse = look   WASD = move   Q/E = down/up   Shift = fast   " +
-            "LMB = place board   R = re-place");
+            "LMB = place board / take card / build / tower menu   Esc = cancel   R = re-place board");
     }
 }

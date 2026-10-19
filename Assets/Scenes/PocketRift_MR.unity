@@ -761,6 +761,101 @@ LineRenderer:
   m_UseWorldSpace: 1
   m_Loop: 0
   m_ApplyActiveColorSpace: 1
+--- !u!1 &1088256269
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1088256271}
+  - component: {fileID: 1088256270}
+  m_Layer: 0
+  m_Name: BuildSystem
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1088256270
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1088256269}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1439b6c982d003f478bcf5f51724483d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BuildManager
+  towers:
+  - id: MageTower
+    label: Mage
+    prefab: {fileID: 4390722515337396560, guid: 3b6cba7980ad7f34292d118e35c9f36b, type: 3}
+    costs: 4600000069000000af000000
+    range:
+    - 4.5
+    - 5
+    - 5.5
+    color: {r: 0.5568628, g: 0.36078432, b: 0.9607843, a: 1}
+  - id: FrostTower
+    label: Frost
+    prefab: {fileID: 1237362796749486634, guid: 8445b4d2c679a614c83306817ffa18cb, type: 3}
+    costs: 3c0000005a00000096000000
+    range:
+    - 3.5
+    - 4
+    - 4.5
+    color: {r: 0.30980393, g: 0.72156864, b: 0.9098039, a: 1}
+  - id: CannonTower
+    label: Cannon
+    prefab: {fileID: 5641721442115759924, guid: 2be07a8d2c0002e4f948a51e9eeb7428, type: 3}
+    costs: 320000004b0000007d000000
+    range:
+    - 4
+    - 4.75
+    - 5.5
+    color: {r: 0.8509804, g: 0.4, b: 0.22745098, a: 1}
+  - id: GoldWell
+    label: Gold Well
+    prefab: {fileID: 268575936149914669, guid: 6aa1c04a24403474d8ed0af97c003c42, type: 3}
+    costs: 5000000078000000c8000000
+    range:
+    - 0
+    - 0
+    - 0
+    color: {r: 0.8901961, g: 0.6627451, b: 0.16862746, a: 1}
+  board: {fileID: 2116286428}
+  grid: {fileID: 2116286429}
+  placer: {fileID: 823538942}
+  rayOrigin: {fileID: 205549262}
+  leftHand: {fileID: 205549260}
+  viewerCamera: {fileID: 205549263}
+  uiMaterial: {fileID: 2100000, guid: 03532e99bc1471d44beede434e5f208b, type: 2}
+  ghostMaterial: {fileID: 2100000, guid: 906738f6c5513dd41a9987a3f122cb0b, type: 2}
+  startGold: 150
+  sellRefund: 0.5
+  handOffset: {x: 0, y: 0.075, z: 0.03}
+  desktopOffset: {x: 0, y: -0.15, z: 0.42}
+  cardSpacing: 0.064
+  maxRayDistance: 20
+--- !u!4 &1088256271
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1088256269}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1193709313
 GameObject:
   m_ObjectHideFlags: 0
@@ -1415,6 +1510,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cbd9931eb19369d46bb46ab94090b480, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MapPlacement
+--- !u!114 &2116286429 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 5538000777187081009, guid: 6cac0560c82098c4aad922fd8f55bbf1, type: 3}
+  m_PrefabInstance: {fileID: 2116286427}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce2f1a8a44a1c3e4f8383730db62ea29, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BuildGrid
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -1425,3 +1531,4 @@ SceneRoots:
   - {fileID: 2116286427}
   - {fileID: 823538943}
   - {fileID: 1732371025}
+  - {fileID: 1088256271}

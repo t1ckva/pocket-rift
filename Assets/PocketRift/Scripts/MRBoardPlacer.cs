@@ -75,9 +75,7 @@ public class MRBoardPlacer : MonoBehaviour
         {
             if (OVRInput.GetDown(OVRInput.Button.Two, controller))   // B: re-place
                 BeginPlacement();
-            else if (OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, controller) || MouseClicked())
-                TryCollectGold();                                    // trigger on a Gold Well: collect
-            return;
+            return;   // after placement the trigger belongs to BuildManager (cards, towers, gold)
         }
 
         Ray ray = GetRay(out bool usingMouse);
@@ -103,14 +101,6 @@ public class MRBoardPlacer : MonoBehaviour
 
         if (OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, controller) || MouseClicked())
             Confirm();
-    }
-
-    void TryCollectGold()
-    {
-        Ray ray = GetRay(out _);
-        if (Physics.Raycast(ray, out RaycastHit hit, maxDistance) &&
-            hit.collider.GetComponentInParent<GoldWell>() is GoldWell well && well.Collect() > 0)
-            StartCoroutine(Buzz(0.08f));
     }
 
     Ray GetRay(out bool usingMouse)

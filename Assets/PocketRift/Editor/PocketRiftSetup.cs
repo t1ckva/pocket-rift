@@ -151,6 +151,7 @@ public static class PocketRiftSetup
         go.name = "PocketRift_Map";
 
         var placement = go.AddComponent<MapPlacement>();
+        go.AddComponent<BuildGrid>();
         placement.baseMarker = Find(go.transform, "Base");
 
         var wp = Find(go.transform, "Waypoints").gameObject.AddComponent<PathWaypoints>();
@@ -160,8 +161,8 @@ public static class PocketRiftSetup
         foreach (var r in go.GetComponentsInChildren<MeshRenderer>())
         {
             r.shadowCastingMode = r.name == "Water" ? ShadowCastingMode.Off : ShadowCastingMode.On;
-            GameObjectUtility.SetStaticEditorFlags(r.gameObject,
-                StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);
+            // NOT static: in MR the board is moved and scaled at runtime (static batching would freeze it)
+            GameObjectUtility.SetStaticEditorFlags(r.gameObject, 0);
         }
 
         var prefab = PrefabUtility.SaveAsPrefabAsset(go, PrefabDir + "/PocketRift_Map.prefab");
