@@ -492,6 +492,23 @@ Transform:
   - {fileID: 134107035}
   m_Father: {fileID: 205549259}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &311005421 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 984354080134106425, guid: c2e00db6d2dfa42ac8d821db8d493a44, type: 3}
+  m_PrefabInstance: {fileID: 1752735696}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &311005424
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 311005421}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c1eac475396caa44f932681a7d6a95f6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MRRoomSource
 --- !u!1 &651835694
 GameObject:
   m_ObjectHideFlags: 0
@@ -841,6 +858,14 @@ MonoBehaviour:
   desktopOffset: {x: 0, y: -0.15, z: 0.42}
   cardSpacing: 0.064
   maxRayDistance: 20
+  faceAxis: 0
+  showHandAngle: 55
+  hideHandAngle: 70
+  showLookAngle: 35
+  hideLookAngle: 45
+  revealTime: 0.15
+  hideWhileDragging: 1
+  debugAngles: 0
 --- !u!4 &1088256271
 Transform:
   m_ObjectHideFlags: 0
@@ -1279,7 +1304,10 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 984354080134106425, guid: c2e00db6d2dfa42ac8d821db8d493a44, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 311005424}
   m_SourcePrefab: {fileID: 100100000, guid: c2e00db6d2dfa42ac8d821db8d493a44, type: 3}
 --- !u!1 &1804344874
 GameObject:
