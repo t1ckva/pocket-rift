@@ -1,11 +1,12 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
-// Автотест MR-сцены без очков: ставит доску, строит пушку и колодец, улучшает, продаёт,
-// делает скриншот в Docs/Screenshots. Результат в Console (строки "Тест:").
+// Автотест MR-сцены без очков: доска, постройка башен, улучшение, продажа, волны мобов,
+// жизни, победа и поражение. Скриншоты в Docs/Screenshots. Результат в Console (строки "Тест:").
 // Меню: Pocket Rift > Run Smoke Test
 [InitializeOnLoad]
 public static class PocketRiftSmokeTest
@@ -15,6 +16,7 @@ public static class PocketRiftSmokeTest
 
     static int step;
     static int errors;
+    static float savedProgress;
 
     // после входа в Play Unity перезагружает скрипты - продолжаем тест
     static PocketRiftSmokeTest()
@@ -67,15 +69,21 @@ public static class PocketRiftSmokeTest
         if (step == 0 && time > 4f) { PlaceBoard(); step++; }
         if (step == 1 && time > 6f) { BuildTowers(); step++; }
         if (step == 2 && time > 8f) { UpgradeAndSell(); step++; }
-        if (step == 3 && time > 10f) { TakeScreenshot(); step++; }
-        if (step == 4 && time > 11f) { Finish(); step++; }
+        if (step == 3 && time > 9f) { StartWave(); step++; }
+        if (step == 4 && time > 14f) { CheckWalking(); step++; }
+        if (step == 5 && time > 15f) { PauseStart(); step++; }
+        if (step == 6 && time > 17f) { PauseCheck(); step++; }
+        if (step == 7 && time > 18f) { CheckWaves(); step++; }
+        if (step == 8 && time > 19f) { WinTest(); step++; }
+        if (step == 9 && time > 20f) { LoseTest(); step++; }
+        if (step == 10 && time > 21f) { Finish(); step++; }
     }
 
     // вызов закрытого метода (как будто игрок нажал кнопку)
-    static void Call(object target, string method, params object[] args)
+    static object Call(object target, string method, params object[] args)
     {
         BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-        target.GetType().GetMethod(method, flags).Invoke(target, args);
+        return target.GetType().GetMethod(method, flags).Invoke(target, args);
     }
 
     static void SetField(object target, string field, object value)
@@ -164,21 +172,129 @@ public static class PocketRiftSmokeTest
         Call(build, "Select", well);
         Call(build, "SellSelected");
         Debug.Log("Тест: продажа колодца +" + (GoldBank.Gold - before) + " (ожидается +40)");
-
-        // оставляем открытой панель пушки для скриншота
-        Call(build, "Select", cannon);
+        Call(build, "Deselect");
     }
 
-    static void TakeScreenshot()
+    static void StartWave()
     {
-        PlacedTower tower = Object.FindFirstObjectByType<PlacedTower>();
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        waves.OnWaveButton();
+        // дракончика добавляем вручную, в первой волне его нет
+        Call(waves, "Spawn", waves.enemies[3], 1f);
+        Debug.Log("Тест: волна " + waves.currentWave + " запущена, идёт волна: " + waves.waveRunning);
+    }
+
+    static Enemy FirstGroundEnemy()
+    {
+        foreach (Enemy enemy in Enemy.All)
+        {
+            if (!enemy.def.flying) return enemy;
+        }
+        return null;
+    }
+
+    static void CheckWalking()
+    {
+        Enemy ground = FirstGroundEnemy();
+        Enemy dragon = null;
+        foreach (Enemy enemy in Enemy.All)
+        {
+            if (enemy.def.flying) dragon = enemy;
+        }
+
+        Debug.Log("Тест: мобов на доске " + Enemy.All.Count + ", первый прошёл " + ground.progress.ToString("F1") + " клеток");
+
+        // дракончик летит выше дорожки примерно на flyHeight
+        float dragonHeight = dragon.transform.localPosition.y - ground.transform.localPosition.y;
+        Debug.Log("Тест: дракончик выше наземного моба на " + dragonHeight.ToString("F2") + " (ожидается около 1.3)");
+        Debug.Log("Тест: позиции - дракончик " + dragon.transform.localPosition + ", моб " + ground.transform.localPosition);
+
+        // мобы идут не по одной линии: разный сдвиг от центра
+        float minX = float.MaxValue;
+        float maxX = float.MinValue;
+        foreach (Enemy enemy in Enemy.All)
+        {
+            float x = enemy.transform.localPosition.x;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+        }
+        Debug.Log("Тест: разброс мобов по ширине " + (maxX - minX).ToString("F2"));
+
+        TakeScreenshot(ground.transform, "Docs/Screenshots/SmokeTest_Mobs.png", new Vector3(0.25f, 0.3f, -0.35f));
+    }
+
+    static void PauseStart()
+    {
+        MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
+        savedProgress = FirstGroundEnemy().progress;
+        placer.BeginPlacement();
+    }
+
+    static void PauseCheck()
+    {
+        float moved = FirstGroundEnemy().progress - savedProgress;
+        Debug.Log("Тест: пока доска поднята, моб прошёл " + moved.ToString("F2") + " (ожидается 0)");
+
+        MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
+        Call(placer, "SetBoardVisible", true);
+        Call(placer, "Confirm");
+    }
+
+    static void CheckWaves()
+    {
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        string text = "";
+        int[] checkWaves = { 1, 5, 10, 15 };
+        foreach (int wave in checkWaves)
+        {
+            List<int> list = (List<int>)Call(waves, "BuildWave", wave);
+            int ogres = 0;
+            foreach (int index in list)
+            {
+                if (index == 4) ogres++;
+            }
+            text += "волна " + wave + ": мобов " + list.Count + ", огров " + ogres + "; ";
+        }
+        Debug.Log("Тест: " + text + "(огры ожидаются на 5, 10 и 15)");
+    }
+
+    static void WinTest()
+    {
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+
+        // как будто прошли 15-ю волну: мобов нет, волна идёт
+        waves.StopAllCoroutines();
+        SetField(waves, "spawning", false);
+        List<Enemy> copy = new List<Enemy>(Enemy.All);
+        foreach (Enemy enemy in copy)
+        {
+            enemy.Remove();
+        }
+        waves.currentWave = waves.totalWaves;
+        waves.waveRunning = true;
+        Call(waves, "Update");
+        Debug.Log("Тест: победа - конец игры " + waves.gameOver + ", победа " + waves.won + " (ожидается True, True)");
+    }
+
+    static void LoseTest()
+    {
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        waves.gameOver = false;
+        waves.won = false;
+        waves.lives = waves.startLives;
+
+        waves.LoseLives(25);
+        Debug.Log("Тест: поражение - жизней " + waves.lives + ", конец игры " + waves.gameOver + ", победа " + waves.won + " (ожидается 0, True, False)");
+    }
+
+    static void TakeScreenshot(Transform target, string fileName, Vector3 offset)
+    {
         Camera mainCamera = Object.FindFirstObjectByType<MRBoardPlacer>().viewer.GetComponent<Camera>();
 
-        // камера крупным планом на башню
         Camera cam = new GameObject("TestCamera").AddComponent<Camera>();
         cam.CopyFrom(mainCamera);
-        cam.transform.position = tower.transform.position + new Vector3(0.12f, 0.32f, -0.42f);
-        cam.transform.LookAt(tower.transform.position + Vector3.up * 0.06f);
+        cam.transform.position = target.position + offset;
+        cam.transform.LookAt(target.position);
 
         RenderTexture texture = new RenderTexture(1600, 900, 24);
         cam.targetTexture = texture;
@@ -189,10 +305,10 @@ public static class PocketRiftSmokeTest
         image.Apply();
 
         Directory.CreateDirectory("Docs/Screenshots");
-        File.WriteAllBytes("Docs/Screenshots/SmokeTest_Tower.png", image.EncodeToPNG());
+        File.WriteAllBytes(fileName, image.EncodeToPNG());
         RenderTexture.active = null;
         Object.Destroy(cam.gameObject);
-        Debug.Log("Тест: скриншот сохранён");
+        Debug.Log("Тест: скриншот " + fileName);
     }
 
     static void Finish()

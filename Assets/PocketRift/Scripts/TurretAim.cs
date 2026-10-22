@@ -68,8 +68,13 @@ public class TurretAim : MonoBehaviour
         float maxDistance = range * transform.lossyScale.x;
         Transform nearest = null;
 
-        foreach (EnemyFollowPath enemy in FindObjectsByType<EnemyFollowPath>(FindObjectsSortMode.None))
+        foreach (Enemy enemy in Enemy.All)
         {
+            // пушка не стреляет по летающим
+            if (enemy.def.flying)
+            {
+                continue;
+            }
             float distance = Vector3.Distance(enemy.transform.position, transform.position);
             if (distance < maxDistance)
             {

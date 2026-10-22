@@ -317,12 +317,45 @@ public static class PocketRiftMRSetup
             CreateTowerDef("GoldWell", "Gold Well", new int[] { 80, 120, 200 }, new float[] { 0f, 0f, 0f }, "#E3A92B")
         };
 
+        // волны мобов
+        WaveManager waves = new GameObject("WaveManager").AddComponent<WaveManager>();
+        waves.board = map.GetComponent<MapPlacement>();
+        waves.path = map.GetComponentInChildren<PathWaypoints>();
+        waves.placer = placer;
+        waves.uiMaterial = build.uiMaterial;
+        waves.enemyMaterial = CreateMaterial("MR_Enemy", Color.white, "Universal Render Pipeline/Lit");
+        // здоровье, скорость, жизни, награда, размер, цвет
+        waves.enemies = new EnemyDef[]
+        {
+            CreateEnemyDef("Goblin", 60f, 1.6f, 1, 5, 0.3f, "#B8D94A", false),
+            CreateEnemyDef("Orc", 120f, 1.1f, 1, 8, 0.4f, "#D9483B", false),
+            CreateEnemyDef("Skeleton", 150f, 0.8f, 2, 12, 0.4f, "#B8C4D6", false),
+            CreateEnemyDef("Dragon", 110f, 1.2f, 2, 12, 0.45f, "#F28C28", true),
+            CreateEnemyDef("Ogre", 900f, 0.55f, 5, 60, 0.65f, "#8E4FC9", false)
+        };
+        build.waves = waves;
+
         EditorSceneManager.SaveScene(scene, MRScene);
         EditorBuildSettings.scenes = new[]
         {
             new EditorBuildSettingsScene(MRScene, true),
             new EditorBuildSettingsScene(MainScene, true)
         };
+    }
+
+    static EnemyDef CreateEnemyDef(string id, float health, float speed, int lives, int reward, float size, string hexColor, bool flying)
+    {
+        EnemyDef def = new EnemyDef();
+        def.id = id;
+        def.health = health;
+        def.speed = speed;
+        def.lives = lives;
+        def.reward = reward;
+        def.size = size;
+        def.flying = flying;
+        def.flyHeight = 1.3f;
+        ColorUtility.TryParseHtmlString(hexColor, out def.color);
+        return def;
     }
 
     static TowerDef CreateTowerDef(string prefab, string label, int[] costs, float[] range, string hexColor)

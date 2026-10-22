@@ -51,7 +51,6 @@ MonoBehaviour:
   - {fileID: 3653182378423773582}
   - {fileID: 5411093064579055236}
   - {fileID: 5778627661747141968}
-  upgradeCost: 0000000064000000fa000000
   currentLevel: 0
 --- !u!1001 &4500186560366859487
 PrefabInstance:
@@ -132,8 +131,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TurretAim
   range: 4
   turnSpeed: 140
-  idleSweepSpeed: 12
+  idleSpeed: 12
   firePoint: {fileID: 0}
+  target: {fileID: 0}
 --- !u!1 &3653182378423773582 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 556a75151d3fcfa41a08d960a42fc4ad, type: 3}
@@ -237,8 +237,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TurretAim
   range: 4.75
   turnSpeed: 170
-  idleSweepSpeed: 12
+  idleSpeed: 12
   firePoint: {fileID: 0}
+  target: {fileID: 0}
 --- !u!1001 &6697036178704695297
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -332,5 +333,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TurretAim
   range: 5.5
   turnSpeed: 200
-  idleSweepSpeed: 12
+  idleSpeed: 12
   firePoint: {fileID: 0}
+  target: {fileID: 0}

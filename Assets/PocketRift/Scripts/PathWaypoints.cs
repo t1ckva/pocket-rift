@@ -22,10 +22,8 @@ public class PathWaypoints : MonoBehaviour
         }
         points.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
 
-        if (mapRoot == null)
-        {
-            mapRoot = transform.parent;
-        }
+        // координаты считаем от корня доски (там, где MapPlacement): у него ось Y смотрит вверх
+        mapRoot = GetComponentInParent<MapPlacement>().transform;
     }
 
     public int Count()

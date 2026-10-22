@@ -51,7 +51,6 @@ MonoBehaviour:
   - {fileID: 6164221456518595504}
   - {fileID: 3605576635875700779}
   - {fileID: 4080277338660336004}
-  upgradeCost: 0000000064000000fa000000
   currentLevel: 0
 --- !u!1001 &3774411551442848981
 PrefabInstance:
@@ -149,6 +148,7 @@ MonoBehaviour:
   spinner: {fileID: 0}
   tankLiquid: {fileID: 0}
   coinPoint: {fileID: 0}
+  stored: 0
 --- !u!65 &923450053251003816
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -261,6 +261,7 @@ MonoBehaviour:
   spinner: {fileID: 0}
   tankLiquid: {fileID: 0}
   coinPoint: {fileID: 0}
+  stored: 0
 --- !u!65 &4409548970321902540
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -374,6 +375,7 @@ MonoBehaviour:
   spinner: {fileID: 0}
   tankLiquid: {fileID: 0}
   coinPoint: {fileID: 0}
+  stored: 0
 --- !u!65 &4478210653195421401
 BoxCollider:
   m_ObjectHideFlags: 0

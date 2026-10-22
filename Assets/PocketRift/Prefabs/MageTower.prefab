@@ -51,7 +51,6 @@ MonoBehaviour:
   - {fileID: 6834146997999834167}
   - {fileID: 5674143540972998373}
   - {fileID: 6599218232927827473}
-  upgradeCost: 0000000064000000fa000000
   currentLevel: 0
 --- !u!1001 &4791815354198848436
 PrefabInstance:

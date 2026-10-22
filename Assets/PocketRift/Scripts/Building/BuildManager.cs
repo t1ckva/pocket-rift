@@ -20,6 +20,7 @@ public class BuildManager : MonoBehaviour
     public Camera viewerCamera;
     public Material uiMaterial;
     public Material ghostMaterial;
+    public WaveManager waves;
 
     [Header("Экономика")]
     public int startGold = 150;
@@ -54,6 +55,8 @@ public class BuildManager : MonoBehaviour
     // карты
     Transform hand;
     TextMeshPro goldText;
+    TextMeshPro waveText;
+    WorldButton waveButton;
     List<BuildCard> cards = new List<BuildCard>();
     bool handShown;
     bool handPinned;
@@ -480,6 +483,11 @@ public class BuildManager : MonoBehaviour
     {
         hand = new GameObject("BuildHand").transform;
         goldText = UIHelpers.MakeText(hand, "", 0.016f, new Vector3(0f, 0.056f, 0f), goldColor);
+        waveText = UIHelpers.MakeText(hand, "", 0.011f, new Vector3(0f, 0.076f, 0f), Color.white);
+
+        // кнопка волн под картами
+        waveButton = CreateButton(hand, new Vector3(0f, -0.062f, 0f), new Color(0.55f, 0.2f, 0.18f));
+        waveButton.onClick = waves.OnWaveButton;
 
         for (int i = 0; i < towers.Length; i++)
         {
@@ -613,6 +621,23 @@ public class BuildManager : MonoBehaviour
     void UpdateCards()
     {
         goldText.text = "GOLD  " + GoldBank.Gold;
+        waveText.text = "LIVES " + waves.lives + "    WAVE " + waves.currentWave + "/" + waves.totalWaves;
+
+        // кнопка видна между волнами и после конца игры
+        if (waves.gameOver)
+        {
+            waveButton.gameObject.SetActive(true);
+            waveButton.label.text = "RESTART";
+        }
+        else if (waves.waveRunning)
+        {
+            waveButton.gameObject.SetActive(false);
+        }
+        else
+        {
+            waveButton.gameObject.SetActive(true);
+            waveButton.label.text = "NEXT WAVE " + (waves.currentWave + 1);
+        }
 
         foreach (BuildCard card in cards)
         {

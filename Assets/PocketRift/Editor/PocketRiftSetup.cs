@@ -164,6 +164,17 @@ public static class PocketRiftSetup
         map.AddComponent<BuildGrid>();
 
         PathWaypoints waypoints = FindChild(map.transform, "Waypoints").gameObject.AddComponent<PathWaypoints>();
+
+        // точки маршрута приходят из Blender с его осями (Z вверх), переводим в оси Unity (Y вверх).
+        // переводим позицию относительно корня доски (родитель Waypoints без поворота)
+        Vector3 parentPos = waypoints.transform.localPosition;
+        foreach (Transform point in waypoints.transform)
+        {
+            Vector3 p = parentPos + point.localPosition;
+            Vector3 fixedPos = new Vector3(p.x, p.z, -p.y);
+            point.localPosition = fixedPos - parentPos;
+        }
+
         waypoints.mapRoot = map.transform;
         waypoints.Collect();
 
