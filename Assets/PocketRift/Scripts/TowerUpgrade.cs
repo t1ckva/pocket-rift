@@ -1,49 +1,39 @@
 using UnityEngine;
 
-/// <summary>
-/// Tower with upgrade levels. Make an empty "MageTower" object, put the three imported
-/// MageTower_L1 / L2 / L3 models inside it at (0,0,0) and drag them into `levels`.
-/// Only the current level is visible. FirePoint_L# of the active level is the projectile origin.
-/// </summary>
+// Уровни башни. Внутри три модели Level1/2/3, видна только текущая.
 public class TowerUpgrade : MonoBehaviour
 {
     public GameObject[] levels;
-    public int[] upgradeCost = { 0, 100, 250 };
-    [Range(0, 2)] public int currentLevel;
+    public int currentLevel;
 
-    public bool CanUpgrade => currentLevel < levels.Length - 1;
-    public int NextCost => CanUpgrade ? upgradeCost[currentLevel + 1] : 0;
-
-    void Awake() => Apply();
-
-    public bool Upgrade()
+    void Awake()
     {
-        if (!CanUpgrade) return false;
-        currentLevel++;
-        Apply();
-        return true;
+        ShowLevel();
     }
 
-    /// <summary>Where projectiles start: the crystal of the active level.</summary>
-    public Transform FirePoint
+    public bool CanUpgrade()
     {
-        get
+        return currentLevel < levels.Length - 1;
+    }
+
+    public void Upgrade()
+    {
+        if (CanUpgrade())
         {
-            var lvl = levels[currentLevel].transform;
-            foreach (var t in lvl.GetComponentsInChildren<Transform>())
-                if (t.name.StartsWith("FirePoint")) return t;
-            return lvl;
+            currentLevel++;
+            ShowLevel();
         }
     }
 
-    void Apply()
+    // включаем модель текущего уровня, остальные выключаем
+    void ShowLevel()
     {
         for (int i = 0; i < levels.Length; i++)
-            if (levels[i] != null) levels[i].SetActive(i == currentLevel);
-    }
-
-    void OnValidate()
-    {
-        if (levels != null && levels.Length > 0) Apply();
+        {
+            if (levels[i] != null)
+            {
+                levels[i].SetActive(i == currentLevel);
+            }
+        }
     }
 }

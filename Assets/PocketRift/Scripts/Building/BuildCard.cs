@@ -1,7 +1,7 @@
 using TMPro;
 using UnityEngine;
 
-/// <summary>A card in the hand panel.</summary>
+// Карта постройки на руке.
 public class BuildCard : MonoBehaviour
 {
     public int index;

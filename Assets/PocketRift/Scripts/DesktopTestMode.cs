@@ -1,107 +1,128 @@
 using System.Collections;
 using Meta.XR.MRUtilityKit;
 using UnityEngine;
-using UnityEngine.XR;
-#if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
-#endif
+using UnityEngine.XR;
 
-/// <summary>
-/// Test the MR scene in the Editor WITHOUT a headset.
-/// Turns on automatically when no XR device is running (no headset, no Meta XR Simulator):
-///  - MRUK loads a sample room (prefab fallback), shown as grey geometry (EffectMesh);
-///  - the camera becomes a fly camera: hold RMB to look, WASD to move, Q/E down/up, Shift faster;
-///  - LMB places the board (MRBoardPlacer mouse fallback), R picks it up again.
-/// With a headset / Quest Link / XR Simulator it disables itself.
-/// </summary>
+// Тест MR-сцены на ПК без очков.
+// Включается сам, если очки не подключены: тестовая комната, камера летает (ПКМ + WASD).
 public class DesktopTestMode : MonoBehaviour
 {
-    public Transform rig;              // OVRCameraRig
-    public Camera eyeCamera;           // CenterEyeAnchor camera
-    public EffectMesh roomVisual;      // grey room geometry (desktop only)
+    public Transform rig;
+    public Camera eyeCamera;
+    public EffectMesh roomVisual;
     public MRBoardPlacer placer;
     public Color background = new Color(0.55f, 0.6f, 0.68f);
     public float eyeHeight = 1.6f;
     public float moveSpeed = 1.5f;
     public float lookSensitivity = 0.15f;
 
-    public static bool Active { get; private set; }
-
-    float yaw, pitch;
+    bool active;
+    float yaw;
+    float pitch = 25f;
 
     IEnumerator Start()
     {
-        yield return null;   // give XR a frame to start
-        Active = !XRSettings.isDeviceActive;
-        if (!Active)
+        // ждём кадр, чтобы XR успел запуститься
+        yield return null;
+
+        if (XRSettings.isDeviceActive)
         {
+            // очки подключены - режим теста не нужен
             enabled = false;
             yield break;
         }
 
-        Debug.Log("[PocketRift] Desktop test mode: no headset detected");
+        active = true;
         eyeCamera.clearFlags = CameraClearFlags.SolidColor;
         eyeCamera.backgroundColor = background;
 
-        // controller models sit inside the camera without tracking - hide them
-        foreach (var helper in rig.GetComponentsInChildren<OVRControllerHelper>(true))
-            helper.gameObject.SetActive(false);
+        // модели контроллеров без очков стоят прямо в камере - прячем
+        foreach (OVRControllerHelper controller in rig.GetComponentsInChildren<OVRControllerHelper>(true))
+        {
+            controller.gameObject.SetActive(false);
+        }
 
-        var mruk = MRUK.Instance;
-        if (mruk != null)
-            mruk.RegisterSceneLoadedCallback(OnRoomLoaded);
-        pitch = 25f;    // look slightly down, towards tables
-        rig.SetPositionAndRotation(new Vector3(0f, eyeHeight, 0f), Quaternion.Euler(pitch, yaw, 0f));
+        if (MRUK.Instance != null)
+        {
+            MRUK.Instance.RegisterSceneLoadedCallback(OnRoomLoaded);
+        }
+
+        rig.position = new Vector3(0f, eyeHeight, 0f);
+        rig.rotation = Quaternion.Euler(pitch, yaw, 0f);
     }
 
+    // комната загрузилась - показываем её и встаём в центр
     void OnRoomLoaded()
     {
-        var room = MRUK.Instance.GetCurrentRoom();
-        if (roomVisual != null && room != null) roomVisual.CreateMesh(room);
-        if (room != null && room.FloorAnchor != null)
+        MRUKRoom room = MRUK.Instance.GetCurrentRoom();
+        if (room == null)
         {
-            var c = room.FloorAnchor.transform.position;
-            rig.position = new Vector3(c.x, c.y + eyeHeight, c.z);
+            return;
+        }
+
+        roomVisual.CreateMesh(room);
+
+        if (room.FloorAnchor != null)
+        {
+            Vector3 center = room.FloorAnchor.transform.position;
+            rig.position = new Vector3(center.x, center.y + eyeHeight, center.z);
         }
     }
 
     void Update()
     {
-        if (!Active) return;
-#if ENABLE_INPUT_SYSTEM
-        var kb = Keyboard.current;
-        var mouse = Mouse.current;
-        if (kb == null || mouse == null) return;
-
-        if (mouse.rightButton.isPressed)
+        if (!active || Keyboard.current == null || Mouse.current == null)
         {
-            Vector2 d = mouse.delta.ReadValue() * lookSensitivity;
-            yaw += d.x;
-            pitch = Mathf.Clamp(pitch - d.y, -85f, 85f);
+            return;
+        }
+
+        Keyboard keys = Keyboard.current;
+
+        // осмотр с зажатой ПКМ
+        if (Mouse.current.rightButton.isPressed)
+        {
+            Vector2 delta = Mouse.current.delta.ReadValue() * lookSensitivity;
+            yaw += delta.x;
+            pitch -= delta.y;
+            pitch = Mathf.Clamp(pitch, -85f, 85f);
             rig.rotation = Quaternion.Euler(pitch, yaw, 0f);
         }
 
+        // движение
         Vector3 move = Vector3.zero;
-        if (kb.wKey.isPressed) move += Vector3.forward;
-        if (kb.sKey.isPressed) move += Vector3.back;
-        if (kb.aKey.isPressed) move += Vector3.left;
-        if (kb.dKey.isPressed) move += Vector3.right;
-        if (kb.eKey.isPressed) move += Vector3.up;
-        if (kb.qKey.isPressed) move += Vector3.down;
-        float speed = moveSpeed * (kb.leftShiftKey.isPressed ? 3f : 1f);
-        Vector3 flat = Quaternion.Euler(0f, yaw, 0f) * new Vector3(move.x, 0f, move.z);
-        rig.position += (flat + Vector3.up * move.y) * speed * Time.deltaTime;
+        if (keys.wKey.isPressed) move += Vector3.forward;
+        if (keys.sKey.isPressed) move += Vector3.back;
+        if (keys.aKey.isPressed) move += Vector3.left;
+        if (keys.dKey.isPressed) move += Vector3.right;
 
-        if (kb.rKey.wasPressedThisFrame && placer != null && !placer.IsPlacing)
+        float speed = moveSpeed;
+        if (keys.leftShiftKey.isPressed)
+        {
+            speed = moveSpeed * 3f;
+        }
+
+        Vector3 flatMove = Quaternion.Euler(0f, yaw, 0f) * move;
+        if (keys.eKey.isPressed) flatMove += Vector3.up;
+        if (keys.qKey.isPressed) flatMove += Vector3.down;
+        rig.position += flatMove * speed * Time.deltaTime;
+
+        // R - переставить доску
+        if (keys.rKey.wasPressedThisFrame && !placer.IsPlacing)
+        {
             placer.BeginPlacement();
-#endif
+        }
     }
 
     void OnGUI()
     {
-        if (!Active) return;
+        if (!active)
+        {
+            return;
+        }
+
         GUI.Label(new Rect(12, 10, 900, 22),
-            "DESKTOP TEST (no headset):  RMB + mouse = look   WASD = move   Q/E = down/up   Shift = fast   " +
-            "LMB = place board / take card / build / tower menu   Esc = cancel   R = re-place board");
+            "ТЕСТ БЕЗ ОЧКОВ:  ПКМ + мышь - осмотр   WASD - ходьба   Q/E - вниз/вверх   Shift - быстрее   " +
+            "ЛКМ - доска / карта / постройка / меню башни   Esc - отмена   R - переставить доску");
     }
 }

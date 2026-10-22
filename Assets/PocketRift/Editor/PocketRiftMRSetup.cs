@@ -1,5 +1,4 @@
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using Meta.XR.MRUtilityKit;
 using UnityEditor;
@@ -12,144 +11,209 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.XR.OpenXR;
 
-/// <summary>
-/// Quest MR setup: OpenXR + Meta XR features, passthrough / scene permissions,
-/// Meta Project Setup Tool fixes and the MR scene with board placement.
-/// Menu: Pocket Rift > Setup MR (Quest)   (batchmode: -executeMethod PocketRiftMRSetup.RunBatch, no -quit)
-/// </summary>
+// Настройка MR под Quest: OpenXR, разрешения Meta, MR-сцена со строительством.
+// Меню: Pocket Rift > Setup MR (Quest)
 public static class PocketRiftMRSetup
 {
-    const string ScenePath = "Assets/Scenes/PocketRift_MR.unity";
-    const string MainScenePath = "Assets/Scenes/PocketRift_Main.unity";
+    const string MRScene = "Assets/Scenes/PocketRift_MR.unity";
+    const string MainScene = "Assets/Scenes/PocketRift_Main.unity";
     const string MatDir = "Assets/PocketRift/Materials";
+    const string PrefabDir = "Assets/PocketRift/Prefabs";
     const string XRSettingsKey = "com.unity.xr.management.loader_settings";
 
-    [MenuItem("Pocket Rift/Setup MR (Quest)")]
-    public static void Run() => RunInternal(exitWhenDone: false);
+    static Task androidFix;
+    static Task pcFix;
+    static bool exitAfterFix;
 
-    public static void RunBatch() => RunInternal(exitWhenDone: true);
+    [MenuItem("Pocket Rift/Setup MR (Quest)")]
+    public static void Run()
+    {
+        SetupXR();
+        SetupMetaConfig();
+        SetupQuality();
+        CreateMRScene();
+        AssetDatabase.SaveAssets();
+
+        // мастер настройки Meta (Fix All) для Android и ПК
+        androidFix = OVRProjectSetup.FixAllAsync(BuildTargetGroup.Android);
+        pcFix = null;
+        EditorApplication.update += WaitForMetaFix;
+    }
+
+    // для запуска из командной строки
+    public static void RunBatch()
+    {
+        exitAfterFix = true;
+        Run();
+    }
 
     [MenuItem("Pocket Rift/Open MR Scene")]
-    public static void OpenMRScene() => EditorSceneManager.OpenScene(ScenePath);
-
-    static void RunInternal(bool exitWhenDone)
+    public static void OpenMRScene()
     {
-        ConfigureXR();
-        ConfigureMetaProjectConfig();
-        BuildMRScene();
-        AssetDatabase.SaveAssets();
-        Debug.Log("[PocketRiftMR] XR, config and scene done, running Meta Project Setup fixes...");
-
-        // Meta Project Setup Tool ("Fix All") for Android (Quest) and Windows (Quest Link)
-        Task android = OVRProjectSetup.FixAllAsync(BuildTargetGroup.Android);
-        Task standalone = null;
-        void Poll()
-        {
-            if (!android.IsCompleted) return;
-            if (standalone == null) { standalone = OVRProjectSetup.FixAllAsync(BuildTargetGroup.Standalone); return; }
-            if (!standalone.IsCompleted) return;
-            EditorApplication.update -= Poll;
-            AssetDatabase.SaveAssets();
-            Debug.Log($"[PocketRiftMR] Meta fixes done (android: {android.Status}, standalone: {standalone.Status})");
-            if (exitWhenDone) EditorApplication.Exit(0);
-        }
-        EditorApplication.update += Poll;
+        EditorSceneManager.OpenScene(MRScene);
     }
 
-    // ------------------------------------------------------------------ XR plug-in management
-    static void ConfigureXR()
+    static void WaitForMetaFix()
     {
-        EditorBuildSettings.TryGetConfigObject(XRSettingsKey, out XRGeneralSettingsPerBuildTarget perTarget);
-        if (perTarget == null)
+        if (!androidFix.IsCompleted)
+        {
+            return;
+        }
+        if (pcFix == null)
+        {
+            pcFix = OVRProjectSetup.FixAllAsync(BuildTargetGroup.Standalone);
+            return;
+        }
+        if (!pcFix.IsCompleted)
+        {
+            return;
+        }
+
+        EditorApplication.update -= WaitForMetaFix;
+        AssetDatabase.SaveAssets();
+        Debug.Log("MR настроен");
+        if (exitAfterFix)
+        {
+            EditorApplication.Exit(0);
+        }
+    }
+
+    // OpenXR + Meta для Android (Quest) и ПК (Quest Link)
+    static void SetupXR()
+    {
+        XRGeneralSettingsPerBuildTarget settings;
+        EditorBuildSettings.TryGetConfigObject(XRSettingsKey, out settings);
+        if (settings == null)
         {
             Directory.CreateDirectory("Assets/XR");
-            perTarget = ScriptableObject.CreateInstance<XRGeneralSettingsPerBuildTarget>();
-            AssetDatabase.CreateAsset(perTarget, "Assets/XR/XRGeneralSettingsPerBuildTarget.asset");
-            EditorBuildSettings.AddConfigObject(XRSettingsKey, perTarget, true);
+            settings = ScriptableObject.CreateInstance<XRGeneralSettingsPerBuildTarget>();
+            AssetDatabase.CreateAsset(settings, "Assets/XR/XRGeneralSettingsPerBuildTarget.asset");
+            EditorBuildSettings.AddConfigObject(XRSettingsKey, settings, true);
         }
 
-        foreach (var group in new[] { BuildTargetGroup.Android, BuildTargetGroup.Standalone })
-        {
-            if (!perTarget.HasSettingsForBuildTarget(group))
-                perTarget.CreateDefaultSettingsForBuildTarget(group);
-            if (!perTarget.HasManagerSettingsForBuildTarget(group))
-                perTarget.CreateDefaultManagerSettingsForBuildTarget(group);
-            var gs = perTarget.SettingsForBuildTarget(group);
-            gs.InitManagerOnStart = true;
-            bool assigned = XRPackageMetadataStore.AssignLoader(gs.Manager, "UnityEngine.XR.OpenXR.OpenXRLoader", group);
-
-            // OpenXRPackageSettings is internal: create it via reflection so per-platform settings exist
-            var pkgType = typeof(FeatureHelpers).Assembly.GetType("UnityEditor.XR.OpenXR.OpenXRPackageSettings");
-            pkgType?.GetMethod("GetOrCreateInstance", System.Reflection.BindingFlags.Public |
-                               System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
-                   ?.Invoke(null, null);
-            FeatureHelpers.RefreshFeatures(group);
-            var ox = OpenXRSettings.GetSettingsForBuildTargetGroup(group);
-            if (ox == null)
-            {
-                Debug.LogWarning($"[PocketRiftMR] {group}: OpenXR settings not available");
-                continue;
-            }
-            var enabled = new System.Collections.Generic.List<string>();
-            foreach (var f in ox.GetFeatures())
-            {
-                string n = f.GetType().Name;
-                bool want = n == "MetaXRFeature" || n == "OculusTouchControllerProfile"
-                            || (group == BuildTargetGroup.Android && n == "MetaQuestFeature");
-                if (want)
-                {
-                    f.enabled = true;
-                    enabled.Add(n);
-                }
-            }
-            EditorUtility.SetDirty(ox);
-            EditorUtility.SetDirty(gs);
-            Debug.Log($"[PocketRiftMR] {group}: OpenXR loader {(assigned ? "assigned" : "already set")}, features: {string.Join(", ", enabled)}");
-        }
-        EditorUtility.SetDirty(perTarget);
+        SetupXRForPlatform(settings, BuildTargetGroup.Android);
+        SetupXRForPlatform(settings, BuildTargetGroup.Standalone);
+        EditorUtility.SetDirty(settings);
     }
 
-    // ------------------------------------------------------------------ Meta project config (manifest)
-    static void ConfigureMetaProjectConfig()
+    static void SetupXRForPlatform(XRGeneralSettingsPerBuildTarget settings, BuildTargetGroup platform)
     {
-        var cfg = OVRProjectConfig.CachedProjectConfig;
-        cfg.insightPassthroughSupport = OVRProjectConfig.FeatureSupport.Required;
-        cfg.sceneSupport = OVRProjectConfig.FeatureSupport.Required;
-        cfg.anchorSupport = OVRProjectConfig.AnchorSupport.Enabled;
-        cfg.handTrackingSupport = OVRProjectConfig.HandTrackingSupport.ControllersOnly;
-        OVRProjectConfig.CommitProjectConfig(cfg);
-        Debug.Log("[PocketRiftMR] Meta project config: passthrough + scene required, controllers only");
-    }
-
-    // ------------------------------------------------------------------ scene
-    static Transform FindDeep(Transform t, string name) =>
-        t.GetComponentsInChildren<Transform>(true).FirstOrDefault(c => c.name == name);
-
-    static Material Unlit(string name, Color c)
-    {
-        string path = $"{MatDir}/{name}.mat";
-        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (m == null)
+        if (!settings.HasSettingsForBuildTarget(platform))
         {
-            m = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            AssetDatabase.CreateAsset(m, path);
+            settings.CreateDefaultSettingsForBuildTarget(platform);
         }
-        m.SetColor("_BaseColor", c);
-        EditorUtility.SetDirty(m);
-        return m;
+        if (!settings.HasManagerSettingsForBuildTarget(platform))
+        {
+            settings.CreateDefaultManagerSettingsForBuildTarget(platform);
+        }
+
+        var general = settings.SettingsForBuildTarget(platform);
+        general.InitManagerOnStart = true;
+        XRPackageMetadataStore.AssignLoader(general.Manager, "UnityEngine.XR.OpenXR.OpenXRLoader", platform);
+
+        // настройки OpenXR создаются через внутренний класс, поэтому через reflection
+        var packageSettings = typeof(FeatureHelpers).Assembly.GetType("UnityEditor.XR.OpenXR.OpenXRPackageSettings");
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        packageSettings.GetMethod("GetOrCreateInstance", flags).Invoke(null, null);
+        FeatureHelpers.RefreshFeatures(platform);
+
+        OpenXRSettings openXR = OpenXRSettings.GetSettingsForBuildTargetGroup(platform);
+        if (openXR == null)
+        {
+            Debug.LogWarning(platform + ": нет настроек OpenXR (не установлен модуль платформы?)");
+            return;
+        }
+
+        // включаем Meta XR, контроллеры Touch и поддержку Quest
+        foreach (var feature in openXR.GetFeatures())
+        {
+            string name = feature.GetType().Name;
+            if (name == "MetaXRFeature" || name == "OculusTouchControllerProfile")
+            {
+                feature.enabled = true;
+            }
+            if (name == "MetaQuestFeature" && platform == BuildTargetGroup.Android)
+            {
+                feature.enabled = true;
+            }
+        }
+        EditorUtility.SetDirty(openXR);
+        EditorUtility.SetDirty(general);
     }
 
-    static void BuildMRScene()
+    // разрешения в манифесте: пасстру, скан комнаты, только контроллеры
+    static void SetupMetaConfig()
+    {
+        OVRProjectConfig config = OVRProjectConfig.CachedProjectConfig;
+        config.insightPassthroughSupport = OVRProjectConfig.FeatureSupport.Required;
+        config.sceneSupport = OVRProjectConfig.FeatureSupport.Required;
+        config.anchorSupport = OVRProjectConfig.AnchorSupport.Enabled;
+        config.handTrackingSupport = OVRProjectConfig.HandTrackingSupport.ControllersOnly;
+        OVRProjectConfig.CommitProjectConfig(config);
+    }
+
+    // полное разрешение (в шаблоне было 0.8)
+    static void SetupQuality()
+    {
+        string[] assets = { "Assets/Settings/Mobile_RPAsset.asset", "Assets/Settings/PC_RPAsset.asset" };
+        foreach (string path in assets)
+        {
+            UniversalRenderPipelineAsset urp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
+            urp.renderScale = 1f;
+            EditorUtility.SetDirty(urp);
+        }
+    }
+
+    static Transform FindChild(Transform parent, string name)
+    {
+        foreach (Transform child in parent.GetComponentsInChildren<Transform>(true))
+        {
+            if (child.name == name)
+            {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    static Material CreateMaterial(string name, Color color, string shader)
+    {
+        string path = MatDir + "/" + name + ".mat";
+        Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null)
+        {
+            mat = new Material(Shader.Find(shader));
+            AssetDatabase.CreateAsset(mat, path);
+        }
+        mat.SetColor("_BaseColor", color);
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    // полупрозрачный материал для призрака башни
+    static Material CreateGhostMaterial()
+    {
+        Material mat = CreateMaterial("MR_Ghost", new Color(0.3f, 1f, 0.45f, 0.45f), "Universal Render Pipeline/Unlit");
+        mat.SetFloat("_Surface", 1f);
+        mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+        mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+        mat.SetFloat("_ZWrite", 0f);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.SetOverrideTag("RenderType", "Transparent");
+        mat.renderQueue = (int)RenderQueue.Transparent;
+        return mat;
+    }
+
+    static void CreateMRScene()
     {
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        Color green = new Color(0.35f, 1f, 0.55f);
 
-        // light for the board
-        var lightGo = new GameObject("Directional Light");
-        var light = lightGo.AddComponent<Light>();
+        // свет для доски
+        Light light = new GameObject("Directional Light").AddComponent<Light>();
         light.type = LightType.Directional;
         light.transform.rotation = Quaternion.Euler(55f, -30f, 0f);
         light.intensity = 1.2f;
-        light.color = new Color(1f, 0.96f, 0.9f);
         light.shadows = LightShadows.Soft;
         RenderSettings.ambientMode = AmbientMode.Trilight;
         RenderSettings.ambientSkyColor = new Color(0.85f, 0.92f, 1f);
@@ -157,100 +221,119 @@ public static class PocketRiftMRSetup
         RenderSettings.ambientGroundColor = new Color(0.45f, 0.45f, 0.4f);
         RenderSettings.skybox = null;
 
-        // camera rig + passthrough
-        var rigPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.meta.xr.sdk.core/Prefabs/OVRCameraRig.prefab");
-        var rig = (GameObject)PrefabUtility.InstantiatePrefab(rigPrefab);
+        // камера Meta с пасстру
+        GameObject rigPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.meta.xr.sdk.core/Prefabs/OVRCameraRig.prefab");
+        GameObject rig = (GameObject)PrefabUtility.InstantiatePrefab(rigPrefab);
         rig.name = "OVRCameraRig";
-        var mgr = rig.GetComponent<OVRManager>() ?? rig.AddComponent<OVRManager>();
-        mgr.isInsightPassthroughEnabled = true;
-        mgr.trackingOriginType = OVRManager.TrackingOrigin.FloorLevel;
-        if (rig.GetComponent<OVRPassthroughLayer>() == null) rig.AddComponent<OVRPassthroughLayer>();
-
-        var centerEye = FindDeep(rig.transform, "CenterEyeAnchor");
-        var cam = centerEye.GetComponent<Camera>();
-        cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = new Color(0, 0, 0, 0);       // transparent -> passthrough visible
-        cam.nearClipPlane = 0.03f;
-        var camData = cam.GetUniversalAdditionalCameraData();
-        camData.renderPostProcessing = false;
-
-        // controller models
-        var ctrlPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.meta.xr.sdk.core/Prefabs/OVRControllerPrefab.prefab");
-        foreach (var (anchorName, ctrl) in new[] { ("LeftControllerAnchor", OVRInput.Controller.LTouch),
-                                                   ("RightControllerAnchor", OVRInput.Controller.RTouch) })
+        OVRManager manager = rig.GetComponent<OVRManager>();
+        manager.isInsightPassthroughEnabled = true;
+        manager.trackingOriginType = OVRManager.TrackingOrigin.FloorLevel;
+        if (rig.GetComponent<OVRPassthroughLayer>() == null)
         {
-            var anchor = FindDeep(rig.transform, anchorName);
-            var c = (GameObject)PrefabUtility.InstantiatePrefab(ctrlPrefab, anchor);
-            var helper = c.GetComponent<OVRControllerHelper>();
-            if (helper != null) helper.m_controller = ctrl;
+            rig.AddComponent<OVRPassthroughLayer>();
         }
 
-        // MR Utility Kit (room scan: tables, floor). In the Editor it falls back to a prefab room.
-        var mrukPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.meta.xr.mrutilitykit/Core/Tools/MRUK.prefab");
-        var mrukGo = (GameObject)PrefabUtility.InstantiatePrefab(mrukPrefab);
-        var mruk = mrukGo.GetComponent<MRUK>();
-        mruk.SceneSettings.DataSource = MRUK.SceneDataSource.DeviceWithPrefabFallback;
+        Transform centerEye = FindChild(rig.transform, "CenterEyeAnchor");
+        Transform rightHand = FindChild(rig.transform, "RightControllerAnchor");
+        Transform leftHand = FindChild(rig.transform, "LeftControllerAnchor");
+
+        Camera cam = centerEye.GetComponent<Camera>();
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        // прозрачный фон - видно реальную комнату
+        cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+        cam.nearClipPlane = 0.03f;
+        cam.GetUniversalAdditionalCameraData().renderPostProcessing = false;
+
+        // модели контроллеров
+        GameObject controllerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.meta.xr.sdk.core/Prefabs/OVRControllerPrefab.prefab");
+        GameObject leftModel = (GameObject)PrefabUtility.InstantiatePrefab(controllerPrefab, leftHand);
+        leftModel.GetComponent<OVRControllerHelper>().m_controller = OVRInput.Controller.LTouch;
+        GameObject rightModel = (GameObject)PrefabUtility.InstantiatePrefab(controllerPrefab, rightHand);
+        rightModel.GetComponent<OVRControllerHelper>().m_controller = OVRInput.Controller.RTouch;
+
+        // MR Utility Kit - скан комнаты (столы, пол)
+        GameObject mrukPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.meta.xr.mrutilitykit/Core/Tools/MRUK.prefab");
+        GameObject mrukObject = (GameObject)PrefabUtility.InstantiatePrefab(mrukPrefab);
+        MRUK mruk = mrukObject.GetComponent<MRUK>();
         mruk.SceneSettings.LoadSceneOnStartup = true;
+        mrukObject.AddComponent<MRRoomSource>();
 
-        // the board
-        var mapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/PocketRift/Prefabs/PocketRift_Map.prefab");
-        var map = (GameObject)PrefabUtility.InstantiatePrefab(mapPrefab);
-        map.transform.position = new Vector3(0, 0, 1.2f);
+        // доска
+        GameObject mapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + "/PocketRift_Map.prefab");
+        GameObject map = (GameObject)PrefabUtility.InstantiatePrefab(mapPrefab);
+        map.transform.position = new Vector3(0f, 0f, 1.2f);
 
-        // placement (ray, reticle)
-        var placerGo = new GameObject("BoardPlacer");
-        var placer = placerGo.AddComponent<MRBoardPlacer>();
+        // установка доски: луч и кружок-прицел
+        GameObject placerObject = new GameObject("BoardPlacer");
+        MRBoardPlacer placer = placerObject.AddComponent<MRBoardPlacer>();
         placer.board = map.GetComponent<MapPlacement>();
-        placer.rayOrigin = FindDeep(rig.transform, "RightControllerAnchor");
+        placer.rayOrigin = rightHand;
         placer.viewer = centerEye;
 
-        var line = placerGo.AddComponent<LineRenderer>();
+        LineRenderer line = placerObject.AddComponent<LineRenderer>();
         line.positionCount = 2;
         line.startWidth = 0.006f;
         line.endWidth = 0.002f;
-        line.useWorldSpace = true;
         line.shadowCastingMode = ShadowCastingMode.Off;
-        line.receiveShadows = false;
-        line.sharedMaterial = Unlit("MR_Ray", new Color(0.35f, 1f, 0.55f));
+        line.sharedMaterial = CreateMaterial("MR_Ray", green, "Universal Render Pipeline/Unlit");
         placer.line = line;
 
-        var reticle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        GameObject reticle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         reticle.name = "PlacementReticle";
         Object.DestroyImmediate(reticle.GetComponent<Collider>());
-        reticle.transform.SetParent(placerGo.transform);
+        reticle.transform.SetParent(placerObject.transform);
         reticle.transform.localScale = new Vector3(0.08f, 0.001f, 0.08f);
-        var rr = reticle.GetComponent<MeshRenderer>();
-        rr.sharedMaterial = Unlit("MR_Reticle", new Color(0.35f, 1f, 0.55f));
-        rr.shadowCastingMode = ShadowCastingMode.Off;
+        reticle.GetComponent<MeshRenderer>().sharedMaterial = CreateMaterial("MR_Reticle", green, "Universal Render Pipeline/Unlit");
         placer.reticle = reticle.transform;
 
-        // desktop testing without a headset: fly camera + grey sample room
-        var testGo = new GameObject("DesktopTestMode");
-        var effect = testGo.AddComponent<EffectMesh>();
-        effect.SpawnOnStart = MRUK.RoomFilter.None;          // created only in desktop mode
-        effect.Labels = (MRUKAnchor.SceneLabels)~0 & ~MRUKAnchor.SceneLabels.CEILING;
-        effect.Colliders = false;
-        var roomMat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/MR_RoomPreview.mat");
-        if (roomMat == null)
-        {
-            roomMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-            AssetDatabase.CreateAsset(roomMat, $"{MatDir}/MR_RoomPreview.mat");
-        }
-        roomMat.SetColor("_BaseColor", new Color(0.78f, 0.76f, 0.72f));
-        roomMat.SetFloat("_Smoothness", 0.1f);
-        effect.MeshMaterial = roomMat;
-        var test = testGo.AddComponent<DesktopTestMode>();
+        // тест без очков: серая тестовая комната
+        GameObject testObject = new GameObject("DesktopTestMode");
+        EffectMesh roomMesh = testObject.AddComponent<EffectMesh>();
+        roomMesh.SpawnOnStart = MRUK.RoomFilter.None;
+        roomMesh.Labels = (MRUKAnchor.SceneLabels)~0 & ~MRUKAnchor.SceneLabels.CEILING;
+        roomMesh.MeshMaterial = CreateMaterial("MR_RoomPreview", new Color(0.78f, 0.76f, 0.72f), "Universal Render Pipeline/Lit");
+
+        DesktopTestMode test = testObject.AddComponent<DesktopTestMode>();
         test.rig = rig.transform;
         test.eyeCamera = cam;
-        test.roomVisual = effect;
+        test.roomVisual = roomMesh;
         test.placer = placer;
 
-        EditorSceneManager.SaveScene(scene, ScenePath);
+        // строительство
+        BuildManager build = new GameObject("BuildSystem").AddComponent<BuildManager>();
+        build.board = map.GetComponent<MapPlacement>();
+        build.grid = map.GetComponent<BuildGrid>();
+        build.placer = placer;
+        build.rayOrigin = rightHand;
+        build.leftHand = leftHand;
+        build.viewerCamera = cam;
+        build.uiMaterial = CreateMaterial("MR_UI", Color.white, "Universal Render Pipeline/Unlit");
+        build.ghostMaterial = CreateGhostMaterial();
+        build.towers = new TowerDef[]
+        {
+            CreateTowerDef("MageTower", "Mage", new int[] { 70, 105, 175 }, new float[] { 4.5f, 5f, 5.5f }, "#8E5CF5"),
+            CreateTowerDef("FrostTower", "Frost", new int[] { 60, 90, 150 }, new float[] { 3.5f, 4f, 4.5f }, "#4FB8E8"),
+            CreateTowerDef("CannonTower", "Cannon", new int[] { 50, 75, 125 }, new float[] { 4f, 4.75f, 5.5f }, "#D9663A"),
+            CreateTowerDef("GoldWell", "Gold Well", new int[] { 80, 120, 200 }, new float[] { 0f, 0f, 0f }, "#E3A92B")
+        };
+
+        EditorSceneManager.SaveScene(scene, MRScene);
         EditorBuildSettings.scenes = new[]
         {
-            new EditorBuildSettingsScene(ScenePath, true),
-            new EditorBuildSettingsScene(MainScenePath, true),
+            new EditorBuildSettingsScene(MRScene, true),
+            new EditorBuildSettingsScene(MainScene, true)
         };
-        Debug.Log("[PocketRiftMR] scene saved: " + ScenePath);
+    }
+
+    static TowerDef CreateTowerDef(string prefab, string label, int[] costs, float[] range, string hexColor)
+    {
+        TowerDef def = new TowerDef();
+        def.id = prefab;
+        def.label = label;
+        def.prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + "/" + prefab + ".prefab");
+        def.costs = costs;
+        def.range = range;
+        ColorUtility.TryParseHtmlString(hexColor, out def.color);
+        return def;
     }
 }

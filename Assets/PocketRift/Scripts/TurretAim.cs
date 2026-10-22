@@ -1,64 +1,82 @@
 using UnityEngine;
 
-/// <summary>
-/// Rotating turret (cannon): turns around its up axis towards the nearest enemy in range.
-/// Put on Turret_L#. The barrel direction is taken from the FirePoint child, so the model's
-/// forward axis does not matter. Range is in map tiles (scales with the MR board).
-/// </summary>
+// Поворот пушки к ближайшему врагу в радиусе. Висит на Turret_L#.
 public class TurretAim : MonoBehaviour
 {
-    public float range = 4.5f;          // tiles
-    public float turnSpeed = 160f;      // degrees per second
-    public float idleSweepSpeed = 12f;  // slow look-around without a target
+    // радиус в клетках
+    public float range = 4.5f;
+    public float turnSpeed = 160f;
+    // медленный поворот, когда врагов нет
+    public float idleSpeed = 12f;
     public Transform firePoint;
 
-    public Transform Target { get; private set; }
-    public float AimError { get; private set; } = 180f;   // degrees, fire when small
-    public bool IsAimed => Target != null && AimError < 4f;
+    public Transform target;
 
-    Vector3 localBarrelDir;
+    // направление ствола в локальных координатах
+    Vector3 barrelDirection = Vector3.forward;
 
     void Start()
     {
         if (firePoint == null)
-            foreach (var t in GetComponentsInChildren<Transform>())
-                if (t.name.StartsWith("FirePoint")) { firePoint = t; break; }
+        {
+            foreach (Transform child in GetComponentsInChildren<Transform>())
+            {
+                if (child.name.StartsWith("FirePoint"))
+                {
+                    firePoint = child;
+                    break;
+                }
+            }
+        }
 
-        Vector3 d = firePoint != null ? transform.InverseTransformPoint(firePoint.position) : Vector3.forward;
-        d.y = 0f;
-        localBarrelDir = d.sqrMagnitude > 1e-6f ? d.normalized : Vector3.forward;
+        // ствол смотрит туда, где точка выстрела
+        if (firePoint != null)
+        {
+            Vector3 dir = transform.InverseTransformPoint(firePoint.position);
+            dir.y = 0f;
+            if (dir.magnitude > 0.001f)
+            {
+                barrelDirection = dir.normalized;
+            }
+        }
     }
 
     void Update()
     {
-        Target = FindTarget();
-        Vector3 up = transform.up;
-        Vector3 barrel = transform.TransformDirection(localBarrelDir);
+        target = FindTarget();
 
-        if (Target == null)
+        if (target == null)
         {
-            AimError = 180f;
-            transform.Rotate(up, idleSweepSpeed * Time.deltaTime, Space.World);
+            transform.Rotate(0f, idleSpeed * Time.deltaTime, 0f);
             return;
         }
 
-        Vector3 to = Vector3.ProjectOnPlane(Target.position - transform.position, up);
-        float angle = Vector3.SignedAngle(Vector3.ProjectOnPlane(barrel, up), to, up);
+        // угол между стволом и врагом
+        Vector3 barrel = transform.TransformDirection(barrelDirection);
+        Vector3 toTarget = target.position - transform.position;
+        barrel = Vector3.ProjectOnPlane(barrel, transform.up);
+        toTarget = Vector3.ProjectOnPlane(toTarget, transform.up);
+        float angle = Vector3.SignedAngle(barrel, toTarget, transform.up);
+
         float step = Mathf.Clamp(angle, -turnSpeed * Time.deltaTime, turnSpeed * Time.deltaTime);
-        transform.Rotate(up, step, Space.World);
-        AimError = Mathf.Abs(angle - step);
+        transform.Rotate(transform.up, step, Space.World);
     }
 
     Transform FindTarget()
     {
-        float worldRange = range * transform.lossyScale.x;
-        float best = worldRange * worldRange;
-        Transform result = null;
-        foreach (var e in FindObjectsByType<EnemyFollowPath>(FindObjectsSortMode.None))
+        // радиус переводим в метры с учётом размера доски
+        float maxDistance = range * transform.lossyScale.x;
+        Transform nearest = null;
+
+        foreach (EnemyFollowPath enemy in FindObjectsByType<EnemyFollowPath>(FindObjectsSortMode.None))
         {
-            float d = (e.transform.position - transform.position).sqrMagnitude;
-            if (d < best) { best = d; result = e.transform; }
+            float distance = Vector3.Distance(enemy.transform.position, transform.position);
+            if (distance < maxDistance)
+            {
+                maxDistance = distance;
+                nearest = enemy.transform;
+            }
         }
-        return result;
+        return nearest;
     }
 }

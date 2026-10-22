@@ -1,41 +1,7 @@
-using System;
 using UnityEngine;
 
-/// <summary>Player's gold (shared by all wells and future shops/upgrades).</summary>
-public static class GoldBank
-{
-    public static int Gold { get; private set; }
-    public static event Action<int> Changed;
-
-    /// <summary>Sets the gold (start of a match). Also resets after a domain-reload-free Play Mode.</summary>
-    public static void Set(int amount)
-    {
-        Gold = amount;
-        Changed?.Invoke(Gold);
-    }
-
-    public static void Add(int amount)
-    {
-        Gold += amount;
-        Changed?.Invoke(Gold);
-    }
-
-    public static bool TrySpend(int amount)
-    {
-        if (Gold < amount) return false;
-        Gold -= amount;
-        Changed?.Invoke(Gold);
-        return true;
-    }
-}
-
-/// <summary>
-/// Gold Well: produces gold over time up to a capacity (like the Clash Royale elixir collector).
-///  - Spinner_L# (windlass / crystal) turns while the well is producing and stops when full;
-///  - TankLiquid_L# grows with the stored gold;
-///  - Collect() (trigger on the well in MR) moves stored gold to GoldBank.
-/// Put on each level object (MageTower-style prefab: GoldWell > Level1/2/3). Needs a collider for the ray.
-/// </summary>
+// Золотой колодец: копит золото до предела, игрок собирает курком.
+// Пока копит - крутится ворот (Spinner), жидкость в баке (TankLiquid) растёт.
 public class GoldWell : MonoBehaviour
 {
     public int goldPerTick = 5;
@@ -47,78 +13,89 @@ public class GoldWell : MonoBehaviour
     public Transform tankLiquid;
     public Transform coinPoint;
 
-    public int Stored { get; private set; }
-    public float Fill => capacity > 0 ? (float)Stored / capacity : 0f;
-    public event Action<GoldWell, int> Collected;
+    public int stored;
 
     float timer;
-    Vector3 spinAxisLocal = Vector3.up;
+    Vector3 spinAxis = Vector3.up;
     Vector3 liquidFullScale;
     int liquidAxis = 1;
 
     void Start()
     {
-        foreach (var t in GetComponentsInChildren<Transform>(true))
+        // находим части модели по именам
+        foreach (Transform child in GetComponentsInChildren<Transform>(true))
         {
-            if (spinner == null && t.name.StartsWith("Spinner_")) spinner = t;
-            if (tankLiquid == null && t.name.StartsWith("TankLiquid_")) tankLiquid = t;
-            if (coinPoint == null && t.name.StartsWith("CoinPoint_")) coinPoint = t;
+            if (child.name.StartsWith("Spinner_")) spinner = child;
+            if (child.name.StartsWith("TankLiquid_")) tankLiquid = child;
+            if (child.name.StartsWith("CoinPoint_")) coinPoint = child;
         }
-        // the axle / crystal is the longest side of the spinner mesh -> rotation axis
-        if (spinner != null && spinner.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh != null)
-            spinAxisLocal = LongestAxis(mf.sharedMesh.bounds.size);
-        // the liquid column is tallest along its "up" axis
+
+        // ось вращения - самая длинная сторона ворота
+        if (spinner != null)
+        {
+            Vector3 size = spinner.GetComponent<MeshFilter>().sharedMesh.bounds.size;
+            spinAxis = Vector3.up;
+            if (size.x > size.y && size.x > size.z) spinAxis = Vector3.right;
+            if (size.z > size.x && size.z > size.y) spinAxis = Vector3.forward;
+        }
+
+        // жидкость растёт по своей самой длинной стороне (высоте)
         if (tankLiquid != null)
         {
             liquidFullScale = tankLiquid.localScale;
-            if (tankLiquid.TryGetComponent<MeshFilter>(out var lf) && lf.sharedMesh != null)
-            {
-                var s = lf.sharedMesh.bounds.size;
-                liquidAxis = s.x >= s.y && s.x >= s.z ? 0 : (s.y >= s.z ? 1 : 2);
-            }
+            Vector3 size = tankLiquid.GetComponent<MeshFilter>().sharedMesh.bounds.size;
+            liquidAxis = 1;
+            if (size.x > size.y && size.x > size.z) liquidAxis = 0;
+            if (size.z > size.x && size.z > size.y) liquidAxis = 2;
         }
+
         UpdateLiquid();
     }
 
     void Update()
     {
-        if (Stored < capacity)
+        if (stored >= capacity)
         {
-            timer += Time.deltaTime;
-            if (timer >= tickSeconds)
-            {
-                timer -= tickSeconds;
-                Stored = Mathf.Min(capacity, Stored + goldPerTick);
-                UpdateLiquid();
-            }
-            if (spinner != null)
-                spinner.Rotate(spinAxisLocal, spinSpeed * Time.deltaTime, Space.Self);
+            return;
+        }
+
+        timer += Time.deltaTime;
+        if (timer >= tickSeconds)
+        {
+            timer = 0f;
+            stored = Mathf.Min(stored + goldPerTick, capacity);
+            UpdateLiquid();
+        }
+
+        if (spinner != null)
+        {
+            spinner.Rotate(spinAxis, spinSpeed * Time.deltaTime);
         }
     }
 
+    // забрать золото, возвращает сколько собрали
     public int Collect()
     {
-        int amount = Stored;
-        if (amount <= 0) return 0;
-        Stored = 0;
+        int amount = stored;
+        stored = 0;
         GoldBank.Add(amount);
         UpdateLiquid();
-        Collected?.Invoke(this, amount);
-        Debug.Log($"[GoldWell] +{amount} gold (total {GoldBank.Gold})");
         return amount;
     }
 
     void UpdateLiquid()
     {
-        if (tankLiquid == null) return;
-        var s = liquidFullScale;
-        s[liquidAxis] = liquidFullScale[liquidAxis] * Mathf.Max(0.04f, Fill);
-        tankLiquid.localScale = s;
-    }
+        if (tankLiquid == null)
+        {
+            return;
+        }
 
-    static Vector3 LongestAxis(Vector3 size)
-    {
-        if (size.x >= size.y && size.x >= size.z) return Vector3.right;
-        return size.y >= size.z ? Vector3.up : Vector3.forward;
+        float fill = (float)stored / capacity;
+        // совсем пустым бак не делаем, чтобы было видно дно
+        fill = Mathf.Max(fill, 0.04f);
+
+        Vector3 scale = liquidFullScale;
+        scale[liquidAxis] = liquidFullScale[liquidAxis] * fill;
+        tankLiquid.localScale = scale;
     }
 }

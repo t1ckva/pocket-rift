@@ -1,53 +1,62 @@
 using UnityEngine;
 
-/// <summary>
-/// Enemy movement along PathWaypoints, computed in MAP space.
-/// Spawn the enemy as a child of the TD_Map root: then its size and speed scale together with the board,
-/// so the same values work on a table and on the floor. Speed is in tiles per second.
-/// </summary>
+// Движение врага по маршруту. Враг - дочерний объект доски,
+// поэтому скорость в клетках в секунду и не зависит от размера доски.
 public class EnemyFollowPath : MonoBehaviour
 {
     public PathWaypoints path;
-    [Tooltip("Tiles per second")] public float speed = 1.5f;
+    public float speed = 1.5f;
     public float turnSpeed = 10f;
 
     int index;
 
     void Start()
     {
-        if (path == null || path.Count == 0) return;
-        if (transform.parent != path.MapRoot)
-            transform.SetParent(path.MapRoot, false);
+        if (path == null || path.Count() == 0)
+        {
+            return;
+        }
+
+        transform.SetParent(path.mapRoot, false);
         transform.localPosition = path.GetMapPoint(0);
         index = 1;
     }
 
     void Update()
     {
-        if (path == null || index >= path.Count) return;
+        if (path == null || index >= path.Count())
+        {
+            return;
+        }
 
         Vector3 target = path.GetMapPoint(index);
-        Vector3 pos = Vector3.MoveTowards(transform.localPosition, target, speed * Time.deltaTime);
+        Vector3 newPos = Vector3.MoveTowards(transform.localPosition, target, speed * Time.deltaTime);
 
-        Vector3 dir = target - pos;
+        // поворот в сторону движения
+        Vector3 dir = target - newPos;
         dir.y = 0f;
-        if (dir.sqrMagnitude > 0.0001f)
-            transform.localRotation = Quaternion.Slerp(transform.localRotation,
-                Quaternion.LookRotation(dir), turnSpeed * Time.deltaTime);
+        if (dir.magnitude > 0.01f)
+        {
+            Quaternion look = Quaternion.LookRotation(dir);
+            transform.localRotation = Quaternion.Slerp(transform.localRotation, look, turnSpeed * Time.deltaTime);
+        }
 
-        transform.localPosition = pos;
+        transform.localPosition = newPos;
 
-        if ((pos - target).sqrMagnitude < 0.0004f)
+        // дошли до точки - идём к следующей
+        if (Vector3.Distance(newPos, target) < 0.02f)
         {
             index++;
-            if (index >= path.Count)
-                OnReachedBase();
+            if (index >= path.Count())
+            {
+                ReachBase();
+            }
         }
     }
 
-    void OnReachedBase()
+    void ReachBase()
     {
-        // TODO: damage the base
+        // TODO: урон базе
         Destroy(gameObject);
     }
 }

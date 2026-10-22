@@ -1,44 +1,68 @@
+using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
-/// <summary>
-/// Menu: Pocket Rift > Build Quest APK          (batchmode: -executeMethod PocketRiftBuild.BuildQuest)
-///       Pocket Rift > Build and Run on Quest   (headset connected by USB: build, install and start)
-/// </summary>
+// Сборка игры для Quest.
+// Build Quest APK - только собрать, Build and Run on Quest - собрать, поставить на очки по USB и запустить.
 public static class PocketRiftBuild
 {
     [MenuItem("Pocket Rift/Build Quest APK")]
-    public static void BuildQuest() => Build(run: false);
+    public static void BuildQuest()
+    {
+        Build(false);
+    }
 
     [MenuItem("Pocket Rift/Build and Run on Quest")]
-    public static void BuildAndRun() => Build(run: true);
+    public static void BuildAndRun()
+    {
+        Build(true);
+    }
 
-    static void Build(bool run)
+    static void Build(bool runOnHeadset)
     {
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+        {
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+        }
+
+        // берём сцены из Build Settings
+        List<string> scenes = new List<string>();
+        foreach (EditorBuildSettingsScene scene in EditorBuildSettings.scenes)
+        {
+            if (scene.enabled)
+            {
+                scenes.Add(scene.path);
+            }
+        }
 
         Directory.CreateDirectory("Builds");
-        var options = new BuildPlayerOptions
+        BuildPlayerOptions options = new BuildPlayerOptions();
+        options.scenes = scenes.ToArray();
+        options.locationPathName = "Builds/PocketRift.apk";
+        options.target = BuildTarget.Android;
+        options.options = BuildOptions.None;
+        if (runOnHeadset)
         {
-            scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray(),
-            locationPathName = "Builds/PocketRift.apk",
-            target = BuildTarget.Android,
-            // AutoRunPlayer: Unity installs the APK on the connected headset (adb) and starts it
-            options = run ? BuildOptions.AutoRunPlayer : BuildOptions.None,
-        };
+            // Unity сам ставит APK на подключённые очки и запускает
+            options.options = BuildOptions.AutoRunPlayer;
+        }
+
         BuildReport report = BuildPipeline.BuildPlayer(options);
-        var s = report.summary;
-        Debug.Log($"[PocketRiftBuild] {s.result}: {s.outputPath}, {s.totalSize / (1024f * 1024f):F1} MB, " +
-                  $"{s.totalErrors} errors, {s.totalTime.TotalSeconds:F0}s" + (run ? " (installed and started on the headset)" : ""));
-        if (run && s.result != BuildResult.Succeeded)
+        bool success = report.summary.result == BuildResult.Succeeded;
+        Debug.Log("Сборка: " + report.summary.result + ", ошибок: " + report.summary.totalErrors);
+
+        if (runOnHeadset && !success)
+        {
             EditorUtility.DisplayDialog("Pocket Rift",
-                "Build and Run failed. Check that the headset is connected by USB, developer mode is on " +
-                "and USB debugging is allowed in the headset. Details are in the Console.", "OK");
+                "Не получилось. Проверьте: очки подключены кабелем, включён режим разработчика, " +
+                "в очках разрешена отладка по USB. Подробности в Console.", "OK");
+        }
+
         if (Application.isBatchMode)
-            EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
+        {
+            EditorApplication.Exit(success ? 0 : 1);
+        }
     }
 }

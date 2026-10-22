@@ -1,148 +1,224 @@
-using System.Text;
 using UnityEngine;
 
-/// <summary>
-/// Build grid on the board (put on the map root, next to MapPlacement).
-/// The field is split into 1x1 tile cells in map space; a building takes 2x2 cells.
-/// Buildable cells are found once by casting rays down onto the map colliders:
-/// only grass ("Ground" / "Pebbles" at grass height) is buildable; path, water, bridge and walls are not.
-/// </summary>
+// Сетка для строительства. Висит на корне доски.
+// Поле делится на клетки 1x1, башня занимает 2x2.
+// Можно строить только на траве, это проверяется лучами сверху вниз.
 public class BuildGrid : MonoBehaviour
 {
     public string groundName = "Ground";
     public string[] buildableSurfaces = { "Ground", "Pebbles" };
 
-    public int Width { get; private set; }
-    public int Height { get; private set; }
-    public float MinX { get; private set; }
-    public float MinZ { get; private set; }
-    public float TopY { get; private set; }
-    public bool Ready { get; private set; }
+    public int width;
+    public int height;
+    public float minX;
+    public float minZ;
+    public float topY;
+    public bool ready;
 
     bool[,] buildable;
-    GameObject[,] occupant;
+    GameObject[,] buildings;
 
-    static readonly Vector2[] Samples =
-        { new(0.5f, 0.5f), new(0.12f, 0.12f), new(0.88f, 0.12f), new(0.12f, 0.88f), new(0.88f, 0.88f) };
+    // точки внутри клетки, которые проверяем
+    Vector2[] samples =
+    {
+        new Vector2(0.5f, 0.5f),
+        new Vector2(0.12f, 0.12f),
+        new Vector2(0.88f, 0.12f),
+        new Vector2(0.12f, 0.88f),
+        new Vector2(0.88f, 0.88f)
+    };
 
-    /// <summary>Computes the grid (needs the map colliders enabled). Returns false if not possible yet.</summary>
+    // считает сетку один раз, когда доска уже поставлена
     public bool EnsureReady()
     {
-        if (Ready) return true;
-
-        Transform ground = null;
-        foreach (var t in GetComponentsInChildren<Transform>())
-            if (t.name == groundName) { ground = t; break; }
-        // use the collider mesh: MeshFilter meshes may be replaced by static batching at runtime
-        if (ground == null || !ground.TryGetComponent<MeshCollider>(out var gc) || gc.sharedMesh == null) return false;
-        if (!gc.enabled) return false;   // board still being placed
-
-        // field rectangle in map space from the ground mesh bounds
-        var b = gc.sharedMesh.bounds;
-        Vector3 lo = Vector3.positiveInfinity, hi = Vector3.negativeInfinity;
-        for (int i = 0; i < 8; i++)
+        if (ready)
         {
-            var c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y,
-                                (i & 4) == 0 ? b.min.z : b.max.z);
-            var p = transform.InverseTransformPoint(ground.TransformPoint(c));
-            lo = Vector3.Min(lo, p);
-            hi = Vector3.Max(hi, p);
+            return true;
         }
-        MinX = lo.x;
-        MinZ = lo.z;
-        TopY = hi.y;
-        Width = Mathf.RoundToInt(hi.x - lo.x);
-        Height = Mathf.RoundToInt(hi.z - lo.z);
 
-        buildable = new bool[Width, Height];
-        occupant = new GameObject[Width, Height];
-        Physics.SyncTransforms();
-        float scale = transform.lossyScale.y;
-        for (int i = 0; i < Width; i++)
-            for (int j = 0; j < Height; j++)
+        // ищем траву по имени
+        Transform ground = null;
+        foreach (Transform child in GetComponentsInChildren<Transform>())
+        {
+            if (child.name == groundName)
             {
-                bool ok = true;
-                foreach (var s in Samples)
-                {
-                    var top = transform.TransformPoint(new Vector3(MinX + i + s.x, TopY + 3f, MinZ + j + s.y));
-                    if (!SurfaceIsGrass(top, -transform.up, 6f * scale)) { ok = false; break; }
-                }
-                buildable[i, j] = ok;
+                ground = child;
+                break;
             }
-        Ready = true;
-        Debug.Log($"[BuildGrid] {Width}x{Height} cells, top {TopY:F2}, scale {transform.lossyScale.x:F3}");
+        }
+        if (ground == null)
+        {
+            return false;
+        }
+
+        // размер берём из коллайдера травы (меш у рендера может склеиться батчингом)
+        MeshCollider groundCollider = ground.GetComponent<MeshCollider>();
+        if (groundCollider == null || !groundCollider.enabled)
+        {
+            return false;
+        }
+
+        // углы поля в координатах доски
+        Bounds bounds = groundCollider.sharedMesh.bounds;
+        Vector3 a = transform.InverseTransformPoint(ground.TransformPoint(bounds.min));
+        Vector3 b = transform.InverseTransformPoint(ground.TransformPoint(bounds.max));
+        Vector3 min = Vector3.Min(a, b);
+        Vector3 max = Vector3.Max(a, b);
+
+        minX = min.x;
+        minZ = min.z;
+        topY = max.y;
+        width = Mathf.RoundToInt(max.x - min.x);
+        height = Mathf.RoundToInt(max.z - min.z);
+
+        buildable = new bool[width, height];
+        buildings = new GameObject[width, height];
+        Physics.SyncTransforms();
+
+        for (int x = 0; x < width; x++)
+        {
+            for (int z = 0; z < height; z++)
+            {
+                buildable[x, z] = IsGrassCell(x, z);
+            }
+        }
+
+        ready = true;
         return true;
     }
 
-    /// <summary>Recompute the buildable cells (e.g. if the map geometry changed).</summary>
-    public void Invalidate() => Ready = false;
-
-    bool SurfaceIsGrass(Vector3 origin, Vector3 dir, float dist)
+    bool IsGrassCell(int x, int z)
     {
-        var hits = Physics.RaycastAll(origin, dir, dist);
-        RaycastHit? best = null;
-        foreach (var h in hits)
+        foreach (Vector2 s in samples)
         {
-            if (!h.collider.transform.IsChildOf(transform)) continue;                 // other boards / UI
-            if (h.collider.GetComponentInParent<PlacedTower>() != null) continue;    // buildings
-            if (best == null || h.distance < best.Value.distance) best = h;
+            Vector3 start = transform.TransformPoint(new Vector3(minX + x + s.x, topY + 3f, minZ + z + s.y));
+            if (!IsGrass(start))
+            {
+                return false;
+            }
         }
-        if (best == null) return false;
-        var hit = best.Value;
-        bool surfaceOk = System.Array.IndexOf(buildableSurfaces, hit.collider.name) >= 0;
-        float localY = transform.InverseTransformPoint(hit.point).y;
-        return surfaceOk && localY >= TopY - 0.05f;
+        return true;
     }
 
-    // ------------------------------------------------------------------ footprints (2x2)
-    public Plane BoardPlane => new Plane(transform.up, transform.TransformPoint(new Vector3(0, TopY, 0)));
+    // что под точкой: трава или нет
+    bool IsGrass(Vector3 start)
+    {
+        float rayLength = 6f * transform.lossyScale.y;
+        RaycastHit[] hits = Physics.RaycastAll(start, -transform.up, rayLength);
 
-    /// <summary>2x2 footprint (lower-left cell) whose center is closest to a world point.</summary>
+        // берём ближайшее попадание по самой доске (не по башням и не по интерфейсу)
+        Collider nearest = null;
+        float nearestDistance = float.MaxValue;
+        Vector3 nearestPoint = Vector3.zero;
+        foreach (RaycastHit hit in hits)
+        {
+            if (!hit.collider.transform.IsChildOf(transform)) continue;
+            if (hit.collider.GetComponentInParent<PlacedTower>() != null) continue;
+
+            if (hit.distance < nearestDistance)
+            {
+                nearestDistance = hit.distance;
+                nearest = hit.collider;
+                nearestPoint = hit.point;
+            }
+        }
+
+        if (nearest == null)
+        {
+            return false;
+        }
+
+        bool surfaceOk = System.Array.IndexOf(buildableSurfaces, nearest.name) >= 0;
+        // в русле реки трава ниже уровня поля
+        float y = transform.InverseTransformPoint(nearestPoint).y;
+        return surfaceOk && y >= topY - 0.05f;
+    }
+
+    // плоскость травы, по ней двигается призрак башни
+    public Plane BoardPlane()
+    {
+        return new Plane(transform.up, transform.TransformPoint(new Vector3(0f, topY, 0f)));
+    }
+
+    // левая нижняя клетка квадрата 2x2, ближайшего к точке
     public Vector2Int FootprintAt(Vector3 worldPoint)
     {
-        var p = transform.InverseTransformPoint(worldPoint);
-        int i = Mathf.Clamp(Mathf.RoundToInt(p.x - MinX - 1f), 0, Width - 2);
-        int j = Mathf.Clamp(Mathf.RoundToInt(p.z - MinZ - 1f), 0, Height - 2);
-        return new Vector2Int(i, j);
+        Vector3 p = transform.InverseTransformPoint(worldPoint);
+        int x = Mathf.RoundToInt(p.x - minX - 1f);
+        int z = Mathf.RoundToInt(p.z - minZ - 1f);
+        x = Mathf.Clamp(x, 0, width - 2);
+        z = Mathf.Clamp(z, 0, height - 2);
+        return new Vector2Int(x, z);
     }
 
     public bool IsInsideField(Vector3 worldPoint)
     {
-        var p = transform.InverseTransformPoint(worldPoint);
-        return p.x >= MinX && p.x <= MinX + Width && p.z >= MinZ && p.z <= MinZ + Height;
+        Vector3 p = transform.InverseTransformPoint(worldPoint);
+        return p.x >= minX && p.x <= minX + width && p.z >= minZ && p.z <= minZ + height;
     }
 
-    public Vector3 FootprintCenterLocal(Vector2Int o) => new(MinX + o.x + 1f, TopY, MinZ + o.y + 1f);
-
-    public bool CanBuild(Vector2Int o)
+    public Vector3 FootprintCenter(Vector2Int cell)
     {
-        if (!Ready || o.x < 0 || o.y < 0 || o.x > Width - 2 || o.y > Height - 2) return false;
-        for (int di = 0; di < 2; di++)
-            for (int dj = 0; dj < 2; dj++)
-                if (!buildable[o.x + di, o.y + dj] || occupant[o.x + di, o.y + dj] != null) return false;
+        return new Vector3(minX + cell.x + 1f, topY, minZ + cell.y + 1f);
+    }
+
+    public bool CanBuild(Vector2Int cell)
+    {
+        if (!ready || cell.x < 0 || cell.y < 0 || cell.x > width - 2 || cell.y > height - 2)
+        {
+            return false;
+        }
+
+        for (int dx = 0; dx < 2; dx++)
+        {
+            for (int dz = 0; dz < 2; dz++)
+            {
+                int x = cell.x + dx;
+                int z = cell.y + dz;
+                if (!buildable[x, z] || buildings[x, z] != null)
+                {
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
-    public void Occupy(Vector2Int o, GameObject building)
+    public void Occupy(Vector2Int cell, GameObject building)
     {
-        for (int di = 0; di < 2; di++)
-            for (int dj = 0; dj < 2; dj++)
-                occupant[o.x + di, o.y + dj] = building;
+        for (int dx = 0; dx < 2; dx++)
+        {
+            for (int dz = 0; dz < 2; dz++)
+            {
+                buildings[cell.x + dx, cell.y + dz] = building;
+            }
+        }
     }
 
-    public void Release(Vector2Int o) => Occupy(o, null);
-
-    /// <summary>Text map of the grid for debugging: '.' grass, '#' blocked, 'T' building.</summary>
-    public string DebugAscii()
+    public void Release(Vector2Int cell)
     {
-        if (!Ready) return "(grid not ready)";
-        var sb = new StringBuilder();
-        for (int j = Height - 1; j >= 0; j--)
+        Occupy(cell, null);
+    }
+
+    // карта сетки текстом для проверки: . трава, # нельзя, T башня
+    public string DebugText()
+    {
+        if (!ready)
         {
-            for (int i = 0; i < Width; i++)
-                sb.Append(occupant[i, j] != null ? 'T' : buildable[i, j] ? '.' : '#');
-            sb.Append('\n');
+            return "сетка не готова";
         }
-        return sb.ToString();
+
+        string text = "";
+        for (int z = height - 1; z >= 0; z--)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                if (buildings[x, z] != null) text += "T";
+                else if (buildable[x, z]) text += ".";
+                else text += "#";
+            }
+            text += "\n";
+        }
+        return text;
     }
 }

@@ -2,74 +2,65 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.Rendering;
 
-/// <summary>
-/// Tower building in MR (Clash Royale-like cards):
-///  - card panel on the LEFT controller (in desktop test mode: at the bottom of the screen);
-///  - right ray + trigger on a card -> a ghost tower follows the ray on the board (green = ok, red = not);
-///  - trigger again -> build (2x2 cells, gold is spent); grip / Esc -> cancel;
-///  - trigger on a building -> panel UPGRADE / SELL (+ collects gold from a Gold Well).
-/// Buildings are children of the board, so they move and scale with it.
-/// </summary>
+// Строительство башен в MR.
+// Карты на левой руке -> курок по карте -> призрак башни на доске -> курок ещё раз = построить.
+// Курок по башне - панель "улучшить / продать" (и сбор золота с колодца). Грип или Esc - отмена.
 public class BuildManager : MonoBehaviour
 {
-    [Header("Buildings (card order)")]
+    [Header("Постройки (порядок карт)")]
     public TowerDef[] towers;
 
-    [Header("References")]
+    [Header("Ссылки")]
     public MapPlacement board;
     public BuildGrid grid;
     public MRBoardPlacer placer;
-    public Transform rayOrigin;      // RightControllerAnchor
-    public Transform leftHand;       // LeftControllerAnchor
-    public Camera viewerCamera;      // CenterEyeAnchor camera
-    public Material uiMaterial;      // URP Unlit, opaque
-    public Material ghostMaterial;   // URP Unlit, transparent
+    public Transform rayOrigin;
+    public Transform leftHand;
+    public Camera viewerCamera;
+    public Material uiMaterial;
+    public Material ghostMaterial;
 
-    [Header("Economy")]
+    [Header("Экономика")]
     public int startGold = 150;
-    [Range(0f, 1f)] public float sellRefund = 0.5f;
+    public float sellRefund = 0.5f;
 
-    [Header("Layout (meters)")]
-    public Vector3 handOffset = new(0f, 0.075f, 0.03f);
-    public Vector3 desktopOffset = new(0f, -0.165f, 0.4f);
+    [Header("Карты на руке (метры)")]
+    public Vector3 handOffset = new Vector3(0f, 0.075f, 0.03f);
+    public Vector3 desktopOffset = new Vector3(0f, -0.165f, 0.4f);
     public float cardSpacing = 0.064f;
     public float maxRayDistance = 20f;
 
     public enum HandAxis { Up, Down, Left, Right, Forward, Back }
 
-    [Header("Hand Reveal (cards appear when the left hand is turned to the face)")]
-    [Tooltip("Side of the left controller that must look at the face to show the cards")]
+    [Header("Показ карт при повороте руки")]
+    // какая сторона левого контроллера должна смотреть на лицо
     public HandAxis faceAxis = HandAxis.Up;
-    [Tooltip("Show when the angle between that side and the direction to the head is below this")]
     public float showHandAngle = 55f;
-    [Tooltip("Hide when it grows above this (hysteresis, prevents flicker)")]
     public float hideHandAngle = 70f;
-    [Tooltip("The player must look at the hand: angle between gaze and the hand")]
     public float showLookAngle = 35f;
     public float hideLookAngle = 45f;
-    [Tooltip("Seconds for the show / hide animation")]
     public float revealTime = 0.15f;
     public bool hideWhileDragging = true;
-    [Tooltip("Shows the current angles next to the left controller (tuning on the headset)")]
+    // показывать углы рядом с контроллером (для настройки в очках)
     public bool debugAngles;
 
     enum Mode { Idle, Dragging, Selected }
+    Mode mode = Mode.Idle;
 
-    bool handShown;
-    bool handPinned;      // Y on the left controller: cards always visible
-    float handReveal;     // 0 hidden .. 1 shown
-    TextMeshPro debugText;
-
-    Mode mode;
     int dragIndex = -1;
     PlacedTower selected;
 
+    // карты
     Transform hand;
     TextMeshPro goldText;
-    readonly List<BuildCard> cards = new();
+    List<BuildCard> cards = new List<BuildCard>();
+    bool handShown;
+    bool handPinned;
+    float handReveal;
+    TextMeshPro debugText;
 
+    // призрак башни
     GameObject ghost;
     Material ghostMat;
     Vector2Int ghostCell;
@@ -78,33 +69,38 @@ public class BuildManager : MonoBehaviour
     LineRenderer ring;
     LineRenderer pointer;
 
+    // панель над башней
     Transform panel;
     TextMeshPro panelTitle;
-    WorldButton upgradeButton, sellButton, hovered;
+    WorldButton upgradeButton;
+    WorldButton sellButton;
+    WorldButton hovered;
 
-    static readonly Color ValidColor = new(0.3f, 1f, 0.45f, 0.45f);
-    static readonly Color InvalidColor = new(1f, 0.3f, 0.25f, 0.45f);
-    static readonly Color GoldColor = new(1f, 0.8f, 0.25f);
+    Color validColor = new Color(0.3f, 1f, 0.45f, 0.45f);
+    Color invalidColor = new Color(1f, 0.3f, 0.25f, 0.45f);
+    Color goldColor = new Color(1f, 0.8f, 0.25f);
 
-    // ------------------------------------------------------------------ setup
     void Start()
     {
         GoldBank.Set(startGold);
-        if (viewerCamera == null) viewerCamera = Camera.main;
         ghostMat = new Material(ghostMaterial);
-        BuildHand();
-        BuildPanel();
-        ring = MakeLine("RangeRing", board.transform, false, true);
+
+        CreateHand();
+        CreatePanel();
+
+        ring = UIHelpers.MakeLine("RangeRing", board.transform, false, uiMaterial);
+        ring.loop = true;
         ring.gameObject.SetActive(false);
-        pointer = MakeLine("BuildPointer", transform, true, false);
+
+        pointer = UIHelpers.MakeLine("BuildPointer", transform, true, uiMaterial);
         pointer.startWidth = 0.004f;
         pointer.endWidth = 0.0015f;
     }
 
     void Update()
     {
-        bool active = placer == null || !placer.IsPlacing;
-        if (!active || !grid.EnsureReady())
+        // пока доску ставят - строить нельзя
+        if (placer.IsPlacing || !grid.EnsureReady())
         {
             hand.gameObject.SetActive(false);
             handReveal = 0f;
@@ -116,14 +112,29 @@ public class BuildManager : MonoBehaviour
         UpdateHandParent();
         UpdateHandReveal();
         UpdateCards();
-        if (mode == Mode.Selected && selected == null) Deselect();
+
+        // башню продали или удалили
+        if (mode == Mode.Selected && selected == null)
+        {
+            Deselect();
+        }
 
         Ray ray = PointerInput.GetRay(rayOrigin, viewerCamera);
-        bool any = Physics.Raycast(ray, out RaycastHit hit, maxRayDistance, ~0, QueryTriggerInteraction.Ignore);
-        Collider hitCol = any ? hit.collider : null;
-        Vector3 end = any ? hit.point : ray.GetPoint(Mathf.Min(maxRayDistance, 3f));
+        RaycastHit hit;
+        Collider hitCollider = null;
+        Vector3 rayEnd = ray.GetPoint(3f);
+        if (Physics.Raycast(ray, out hit, maxRayDistance))
+        {
+            hitCollider = hit.collider;
+            rayEnd = hit.point;
+        }
 
-        var button = hitCol != null ? hitCol.GetComponentInParent<WorldButton>() : null;
+        // подсветка кнопки под лучом
+        WorldButton button = null;
+        if (hitCollider != null)
+        {
+            button = hitCollider.GetComponentInParent<WorldButton>();
+        }
         if (button != hovered)
         {
             if (hovered != null) hovered.SetHover(false);
@@ -131,69 +142,86 @@ public class BuildManager : MonoBehaviour
             if (hovered != null) hovered.SetHover(true);
         }
 
-        if (mode == Mode.Dragging && button == null && (hitCol == null || hitCol.GetComponentInParent<BuildCard>() == null))
-            UpdateGhost(ray, ref end);
-        else if (ghost != null)
-            ghost.SetActive(false);     // pointing at a card / button
-
-        if (mode == Mode.Selected) RefreshPanel();
-
-        pointer.enabled = !PointerInput.UsingMouse;
-        if (pointer.enabled)
+        if (mode == Mode.Dragging)
         {
-            pointer.SetPosition(0, ray.origin);
-            pointer.SetPosition(1, end);
+            bool onCard = hitCollider != null && hitCollider.GetComponentInParent<BuildCard>() != null;
+            if (button == null && !onCard)
+            {
+                rayEnd = MoveGhost(ray, rayEnd);
+            }
+            else
+            {
+                // луч на карте или кнопке - призрак прячем
+                ghost.SetActive(false);
+            }
         }
 
-        if (PointerInput.CancelDown)
+        if (mode == Mode.Selected)
+        {
+            UpdatePanel();
+        }
+
+        // луч рисуем только с контроллером
+        pointer.enabled = !PointerInput.UsingMouse();
+        pointer.SetPosition(0, ray.origin);
+        pointer.SetPosition(1, rayEnd);
+
+        if (PointerInput.CancelDown())
         {
             CancelAll();
             return;
         }
-        if (PointerInput.SelectDown) OnSelect(hitCol);
+        if (PointerInput.SelectDown())
+        {
+            OnClick(hitCollider);
+        }
     }
 
     void LateUpdate()
     {
-        if (viewerCamera == null) return;
-        var eye = viewerCamera.transform;
-        if (hand != null) FaceViewer(hand, eye);
-        if (panel != null && panel.gameObject.activeSelf)
+        UIHelpers.FaceViewer(hand, viewerCamera.transform);
+
+        if (panel.gameObject.activeSelf && selected != null)
         {
-            PositionPanel();
-            FaceViewer(panel, eye);
+            // панель над башней
+            BoxCollider box = selected.GetComponent<BoxCollider>();
+            Vector3 top = box.bounds.center + board.transform.up * box.bounds.extents.y;
+            panel.position = top + board.transform.up * 0.08f;
+            UIHelpers.FaceViewer(panel, viewerCamera.transform);
         }
     }
 
-    /// <summary>Turns a UI object so its front faces the viewer (skips the degenerate case on the first frame).</summary>
-    static void FaceViewer(Transform t, Transform eye)
+    void OnClick(Collider hitCollider)
     {
-        Vector3 dir = t.position - eye.position;
-        if (dir.sqrMagnitude > 1e-8f) t.rotation = Quaternion.LookRotation(dir, eye.up);
-    }
+        if (hitCollider == null)
+        {
+            if (mode == Mode.Dragging) TryBuild();
+            else Deselect();
+            return;
+        }
 
-    // ------------------------------------------------------------------ input
-    void OnSelect(Collider hitCol)
-    {
-        var card = hitCol != null ? hitCol.GetComponentInParent<BuildCard>() : null;
+        BuildCard card = hitCollider.GetComponentInParent<BuildCard>();
         if (card != null)
         {
             BeginDrag(card.index);
             return;
         }
-        var button = hitCol != null ? hitCol.GetComponentInParent<WorldButton>() : null;
+
+        WorldButton button = hitCollider.GetComponentInParent<WorldButton>();
         if (button != null)
         {
-            if (button.interactable) button.onClick?.Invoke();
-            else Buzz(false);
+            if (button.interactable) button.onClick();
+            else Vibrate(false);
             return;
         }
+
         if (mode == Mode.Dragging)
         {
             TryBuild();
             return;
         }
-        var tower = hitCol != null ? hitCol.GetComponentInParent<PlacedTower>() : null;
+
+        PlacedTower tower = hitCollider.GetComponentInParent<PlacedTower>();
         if (tower != null) Select(tower);
         else Deselect();
     }
@@ -204,474 +232,487 @@ public class BuildManager : MonoBehaviour
         Deselect();
     }
 
-    // ------------------------------------------------------------------ dragging / building
+    // ---------- постройка ----------
+
     void BeginDrag(int index)
     {
-        var def = towers[index];
+        TowerDef def = towers[index];
         if (GoldBank.Gold < def.costs[0])
         {
-            Buzz(false);
+            Vibrate(false);
             return;
         }
+
         Deselect();
         EndDrag();
         mode = Mode.Dragging;
         dragIndex = index;
+
+        // призрак - копия башни с полупрозрачным материалом
         ghost = Instantiate(def.prefab, board.transform);
         ghost.name = "Ghost_" + def.id;
-        Strip(ghost, ghostMat);
+        UIHelpers.MakeVisualOnly(ghost, ghostMat);
         ghost.transform.localRotation = Quaternion.identity;
         ghost.transform.localScale = Vector3.one;
         ghost.SetActive(false);
-        Buzz(true);
+        Vibrate(true);
     }
 
     void EndDrag()
     {
-        if (ghost != null) Destroy(ghost);
+        if (ghost != null)
+        {
+            Destroy(ghost);
+        }
         ghost = null;
         dragIndex = -1;
-        if (mode == Mode.Dragging) mode = Mode.Idle;
-        if (mode != Mode.Selected) ring.gameObject.SetActive(false);
+        if (mode == Mode.Dragging)
+        {
+            mode = Mode.Idle;
+            ring.gameObject.SetActive(false);
+        }
     }
 
-    void UpdateGhost(Ray ray, ref Vector3 end)
+    // двигаем призрак по траве, возвращаем конец луча
+    Vector3 MoveGhost(Ray ray, Vector3 rayEnd)
     {
-        var def = towers[dragIndex];
-        if (!grid.BoardPlane.Raycast(ray, out float d) || d > maxRayDistance)
+        TowerDef def = towers[dragIndex];
+        float distance;
+        if (!grid.BoardPlane().Raycast(ray, out distance) || distance > maxRayDistance)
         {
             ghost.SetActive(false);
             ring.gameObject.SetActive(false);
             ghostValid = false;
-            return;
+            return rayEnd;
         }
-        Vector3 p = ray.GetPoint(d);
-        end = p;
-        bool inside = grid.IsInsideField(p);
-        ghostCell = grid.FootprintAt(p);
-        Vector3 local = grid.FootprintCenterLocal(ghostCell);
-        ghost.transform.localPosition = local;
+
+        Vector3 point = ray.GetPoint(distance);
+        bool inside = grid.IsInsideField(point);
+        ghostCell = grid.FootprintAt(point);
+        Vector3 center = grid.FootprintCenter(ghostCell);
+
+        ghost.transform.localPosition = center;
         ghost.SetActive(inside);
         ghostValid = inside && grid.CanBuild(ghostCell) && GoldBank.Gold >= def.costs[0];
-        ghostMat.SetColor("_BaseColor", ghostValid ? ValidColor : InvalidColor);
-        ShowRing(local, def.range.Length > 0 ? def.range[0] : 0f, ghostValid ? ValidColor : InvalidColor);
-        if (!inside) ring.gameObject.SetActive(false);
+
+        Color color = invalidColor;
+        if (ghostValid)
+        {
+            color = validColor;
+        }
+        ghostMat.SetColor("_BaseColor", color);
+
+        if (inside) ShowRing(center, def.range[0], color);
+        else ring.gameObject.SetActive(false);
+
+        return point;
     }
 
     void TryBuild()
     {
         if (dragIndex < 0 || !ghostValid)
         {
-            Buzz(false);
+            Vibrate(false);
             return;
         }
-        var def = towers[dragIndex];
+
+        TowerDef def = towers[dragIndex];
         if (!GoldBank.TrySpend(def.costs[0]))
         {
-            Buzz(false);
+            Vibrate(false);
             return;
         }
-        var go = Instantiate(def.prefab, board.transform);
-        go.name = def.id;
-        go.transform.localPosition = grid.FootprintCenterLocal(ghostCell);
-        go.transform.localRotation = Quaternion.identity;
-        go.transform.localScale = Vector3.one;
-        var placed = go.AddComponent<PlacedTower>();
+
+        GameObject tower = Instantiate(def.prefab, board.transform);
+        tower.name = def.id;
+        tower.transform.localPosition = grid.FootprintCenter(ghostCell);
+        tower.transform.localRotation = Quaternion.identity;
+        tower.transform.localScale = Vector3.one;
+
+        PlacedTower placed = tower.AddComponent<PlacedTower>();
         placed.def = def;
         placed.cell = ghostCell;
         placed.spent = def.costs[0];
         FitCollider(placed);
-        grid.Occupy(ghostCell, go);
-        Buzz(true);
+
+        grid.Occupy(ghostCell, tower);
+        Vibrate(true);
         EndDrag();
     }
 
-    // ------------------------------------------------------------------ selection / upgrade / sell
+    // коллайдер по размеру башни, чтобы в неё попадал луч
+    void FitCollider(PlacedTower tower)
+    {
+        Bounds bounds = UIHelpers.GetLocalBounds(tower.gameObject, tower.transform);
+        BoxCollider box = tower.GetComponent<BoxCollider>();
+        if (box == null)
+        {
+            box = tower.gameObject.AddComponent<BoxCollider>();
+        }
+        box.center = bounds.center;
+        box.size = bounds.size;
+    }
+
+    // ---------- выбор, улучшение, продажа ----------
+
     void Select(PlacedTower tower)
     {
         selected = tower;
         mode = Mode.Selected;
-        var well = tower.GetComponentInChildren<GoldWell>();
+
+        // колодец: сразу собираем золото
+        GoldWell well = tower.GetComponentInChildren<GoldWell>();
         if (well != null)
         {
             int gold = well.Collect();
             if (gold > 0)
-                StartCoroutine(FloatText($"+{gold}", well.coinPoint != null ? well.coinPoint.position : tower.transform.position));
+            {
+                StartCoroutine(FloatText("+" + gold, well.coinPoint.position));
+            }
         }
+
         panel.gameObject.SetActive(true);
-        RefreshPanel();
-        ShowRing(tower.transform.localPosition, tower.Range, Color.white);
-        Buzz(true);
+        UpdatePanel();
+        ShowRing(tower.transform.localPosition, tower.Range(), Color.white);
+        Vibrate(true);
     }
 
     void Deselect()
     {
         selected = null;
-        if (mode == Mode.Selected) mode = Mode.Idle;
-        if (panel != null) panel.gameObject.SetActive(false);
-        if (mode != Mode.Dragging && ring != null) ring.gameObject.SetActive(false);
+        panel.gameObject.SetActive(false);
+        if (mode == Mode.Selected)
+        {
+            mode = Mode.Idle;
+            ring.gameObject.SetActive(false);
+        }
     }
 
     void UpgradeSelected()
     {
-        if (selected == null || selected.IsMaxLevel) return;
-        int cost = selected.NextCost;
-        if (!GoldBank.TrySpend(cost))
+        if (selected == null || selected.IsMaxLevel())
         {
-            Buzz(false);
             return;
         }
+
+        int cost = selected.NextCost();
+        if (!GoldBank.TrySpend(cost))
+        {
+            Vibrate(false);
+            return;
+        }
+
         selected.spent += cost;
-        selected.Upgrade.Upgrade();
+        selected.GetComponent<TowerUpgrade>().Upgrade();
         FitCollider(selected);
-        ShowRing(selected.transform.localPosition, selected.Range, Color.white);
-        RefreshPanel();
-        Buzz(true);
+        ShowRing(selected.transform.localPosition, selected.Range(), Color.white);
+        UpdatePanel();
+        Vibrate(true);
     }
 
     void SellSelected()
     {
-        if (selected == null) return;
+        if (selected == null)
+        {
+            return;
+        }
+
         int refund = Refund(selected);
         GoldBank.Add(refund);
-        StartCoroutine(FloatText($"+{refund}", selected.transform.position));
+        StartCoroutine(FloatText("+" + refund, selected.transform.position));
+
         grid.Release(selected.cell);
         Destroy(selected.gameObject);
         Deselect();
-        Buzz(true);
+        Vibrate(true);
     }
 
-    int Refund(PlacedTower t) => Mathf.RoundToInt(t.spent * sellRefund);
-
-    void RefreshPanel()
+    int Refund(PlacedTower tower)
     {
-        if (selected == null) return;
-        panelTitle.text = $"{selected.def.label}  LV {selected.Level + 1}";
-        if (selected.IsMaxLevel)
+        return Mathf.RoundToInt(tower.spent * sellRefund);
+    }
+
+    void UpdatePanel()
+    {
+        panelTitle.text = selected.def.label + "  LV " + (selected.Level() + 1);
+
+        if (selected.IsMaxLevel())
         {
             upgradeButton.label.text = "MAX LEVEL";
             upgradeButton.SetInteractable(false);
         }
         else
         {
-            upgradeButton.label.text = $"UPGRADE  {selected.NextCost}";
-            upgradeButton.SetInteractable(GoldBank.Gold >= selected.NextCost);
-        }
-        sellButton.label.text = $"SELL  +{Refund(selected)}";
-    }
-
-    void PositionPanel()
-    {
-        if (selected == null) return;
-        var up = board.transform.up;
-        Vector3 top = selected.transform.position;
-        if (selected.TryGetComponent<BoxCollider>(out var bc))
-            top = bc.bounds.center + up * bc.bounds.extents.y;
-        panel.position = top + up * 0.08f;
-    }
-
-    // ------------------------------------------------------------------ hand (cards)
-    void BuildHand()
-    {
-        hand = new GameObject("BuildHand").transform;
-        goldText = MakeText(hand, "", 0.016f, new Vector3(0f, 0.056f, 0f), GoldColor);
-        for (int i = 0; i < towers.Length; i++)
-        {
-            var def = towers[i];
-            var root = new GameObject("Card_" + def.id).transform;
-            root.SetParent(hand, false);
-            root.localPosition = new Vector3((i - (towers.Length - 1) * 0.5f) * cardSpacing, 0f, 0f);
-
-            var bg = MakeBox(root, new Vector3(0.058f, 0.078f, 0.004f), Vector3.zero, def.color);
-            var mini = Instantiate(def.prefab, root);
-            mini.name = "Mini_" + def.id;
-            Strip(mini, null);
-            FitInto(mini.transform, root, 0.042f, new Vector3(0f, 0.004f, -0.016f), Quaternion.Euler(-25f, 35f, 0f));
-
-            MakeText(root, def.label.ToUpperInvariant(), 0.0075f, new Vector3(0f, 0.031f, -0.004f), Color.white);
-            var cost = MakeText(root, def.costs[0].ToString(), 0.014f, new Vector3(0f, -0.029f, -0.004f), GoldColor);
-
-            var col = root.gameObject.AddComponent<BoxCollider>();
-            col.size = new Vector3(0.058f, 0.078f, 0.014f);
-            var card = root.gameObject.AddComponent<BuildCard>();
-            card.index = i;
-            card.background = bg;
-            card.costText = cost;
-            cards.Add(card);
-        }
-    }
-
-    void UpdateHandParent()
-    {
-        Transform want = PointerInput.UsingMouse || leftHand == null ? viewerCamera.transform : leftHand;
-        if (hand.parent != want)
-        {
-            hand.SetParent(want, false);
-            hand.localPosition = want == leftHand ? handOffset : desktopOffset;
-        }
-    }
-
-    /// <summary>
-    /// Cards appear when the left controller is turned to the face AND the player looks at it.
-    /// Y on the left controller pins them (always visible). Desktop test mode: always visible.
-    /// </summary>
-    void UpdateHandReveal()
-    {
-        bool vr = !PointerInput.UsingMouse && leftHand != null;
-        if (vr && OVRInput.GetDown(OVRInput.Button.Two, OVRInput.Controller.LTouch))   // Y
-        {
-            handPinned = !handPinned;
-            StartCoroutine(BuzzLeft());
+            upgradeButton.label.text = "UPGRADE  " + selected.NextCost();
+            upgradeButton.SetInteractable(GoldBank.Gold >= selected.NextCost());
         }
 
-        float handAngle = 0f, lookAngle = 0f;
-        bool want = true;
-        if (vr)
-        {
-            var eye = viewerCamera.transform;
-            Vector3 toHead = eye.position - leftHand.position;
-            handAngle = Vector3.Angle(leftHand.TransformDirection(AxisVector(faceAxis)), toHead);
-            lookAngle = Vector3.Angle(eye.forward, -toHead);
-            want = handShown
-                ? handAngle < hideHandAngle && lookAngle < hideLookAngle
-                : handAngle < showHandAngle && lookAngle < showLookAngle;
-            want |= handPinned;
-            if (hideWhileDragging && mode == Mode.Dragging) want = false;
-        }
-        handShown = want;
-
-        handReveal = Mathf.MoveTowards(handReveal, want ? 1f : 0f, Time.deltaTime / Mathf.Max(0.01f, revealTime));
-        float s = handReveal * handReveal * (3f - 2f * handReveal);   // smoothstep
-        hand.gameObject.SetActive(handReveal > 0.001f);
-        hand.localScale = Vector3.one * Mathf.Max(0.001f, s);
-
-        if (debugAngles && vr)
-        {
-            if (debugText == null)
-            {
-                debugText = MakeText(leftHand, "", 0.008f, new Vector3(0f, -0.04f, 0.02f), Color.white);
-                debugText.name = "HandRevealDebug";
-            }
-            debugText.gameObject.SetActive(true);
-            debugText.text = $"axis {faceAxis}  hand {handAngle:F0}°  look {lookAngle:F0}°  " +
-                             $"{(handPinned ? "PINNED" : want ? "SHOW" : "hide")}";
-            FaceViewer(debugText.transform, viewerCamera.transform);
-
-        }
-        else if (debugText != null) debugText.gameObject.SetActive(false);
+        sellButton.label.text = "SELL  +" + Refund(selected);
     }
 
-    static Vector3 AxisVector(HandAxis a) => a switch
+    // круг радиуса атаки вокруг башни
+    void ShowRing(Vector3 center, float radius, Color color)
     {
-        HandAxis.Up => Vector3.up,
-        HandAxis.Down => Vector3.down,
-        HandAxis.Left => Vector3.left,
-        HandAxis.Right => Vector3.right,
-        HandAxis.Forward => Vector3.forward,
-        _ => Vector3.back,
-    };
-
-    IEnumerator BuzzLeft()
-    {
-        OVRInput.SetControllerVibration(0.5f, 0.4f, OVRInput.Controller.LTouch);
-        yield return new WaitForSeconds(0.06f);
-        OVRInput.SetControllerVibration(0f, 0f, OVRInput.Controller.LTouch);
-    }
-
-    void UpdateCards()
-    {
-        goldText.text = $"GOLD  {GoldBank.Gold}";
-        foreach (var c in cards)
-        {
-            var def = towers[c.index];
-            bool affordable = GoldBank.Gold >= def.costs[0];
-            var col = affordable ? def.color : Color.Lerp(def.color, Color.gray, 0.75f) * 0.6f;
-            c.background.material.SetColor("_BaseColor", col);
-            c.costText.color = affordable ? GoldColor : new Color(0.6f, 0.6f, 0.6f);
-            c.transform.localScale = Vector3.one * (mode == Mode.Dragging && dragIndex == c.index ? 1.12f : 1f);
-        }
-    }
-
-    // ------------------------------------------------------------------ panel
-    void BuildPanel()
-    {
-        panel = new GameObject("TowerPanel").transform;
-        MakeBox(panel, new Vector3(0.13f, 0.115f, 0.004f), new Vector3(0f, 0f, 0.004f), new Color(0.08f, 0.09f, 0.12f));
-        panelTitle = MakeText(panel, "", 0.012f, new Vector3(0f, 0.038f, -0.002f), Color.white);
-        upgradeButton = MakeButton(panel, new Vector3(0f, 0.004f, -0.004f), new Color(0.16f, 0.45f, 0.24f));
-        upgradeButton.onClick = UpgradeSelected;
-        sellButton = MakeButton(panel, new Vector3(0f, -0.034f, -0.004f), new Color(0.5f, 0.2f, 0.17f));
-        sellButton.onClick = SellSelected;
-        panel.gameObject.SetActive(false);
-    }
-
-    WorldButton MakeButton(Transform parent, Vector3 localPos, Color color)
-    {
-        var root = new GameObject("Button").transform;
-        root.SetParent(parent, false);
-        root.localPosition = localPos;
-        var col = root.gameObject.AddComponent<BoxCollider>();
-        col.size = new Vector3(0.115f, 0.032f, 0.012f);
-        var b = root.gameObject.AddComponent<WorldButton>();
-        b.background = MakeBox(root, new Vector3(0.115f, 0.032f, 0.006f), Vector3.zero, color);
-        b.normalColor = color;
-        b.hoverColor = Color.Lerp(color, Color.white, 0.3f);
-        b.label = MakeText(root, "", 0.011f, new Vector3(0f, 0f, -0.004f), Color.white);
-        b.Refresh();
-        return b;
-    }
-
-    // ------------------------------------------------------------------ helpers
-    void ShowRing(Vector3 localCenter, float radiusTiles, Color color)
-    {
-        if (radiusTiles <= 0f)
+        if (radius <= 0f)
         {
             ring.gameObject.SetActive(false);
             return;
         }
+
         ring.gameObject.SetActive(true);
-        ring.transform.localPosition = new Vector3(localCenter.x, grid.TopY + 0.04f, localCenter.z);
-        const int n = 64;
-        ring.positionCount = n;
-        for (int i = 0; i < n; i++)
+        ring.transform.localPosition = new Vector3(center.x, grid.topY + 0.04f, center.z);
+
+        int segments = 64;
+        ring.positionCount = segments;
+        for (int i = 0; i < segments; i++)
         {
-            float a = i * Mathf.PI * 2f / n;
-            ring.SetPosition(i, new Vector3(Mathf.Cos(a) * radiusTiles, 0f, Mathf.Sin(a) * radiusTiles));
+            float angle = i * Mathf.PI * 2f / segments;
+            ring.SetPosition(i, new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius));
         }
+
         ring.widthMultiplier = 0.06f * board.transform.lossyScale.x;
         ring.material.SetColor("_BaseColor", new Color(color.r, color.g, color.b, 1f));
     }
 
-    LineRenderer MakeLine(string name, Transform parent, bool worldSpace, bool loop)
-    {
-        var go = new GameObject(name);
-        go.transform.SetParent(parent, false);
-        var lr = go.AddComponent<LineRenderer>();
-        lr.useWorldSpace = worldSpace;
-        lr.loop = loop;
-        lr.positionCount = 2;
-        lr.shadowCastingMode = ShadowCastingMode.Off;
-        lr.receiveShadows = false;
-        lr.material = new Material(uiMaterial);
-        lr.material.SetColor("_BaseColor", Color.white);
-        return lr;
-    }
+    // ---------- карты на руке ----------
 
-    Renderer MakeBox(Transform parent, Vector3 size, Vector3 localPos, Color color)
+    void CreateHand()
     {
-        var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        Destroy(box.GetComponent<Collider>());
-        box.transform.SetParent(parent, false);
-        box.transform.localPosition = localPos;
-        box.transform.localScale = size;
-        var r = box.GetComponent<Renderer>();
-        r.material = new Material(uiMaterial);
-        r.material.SetColor("_BaseColor", color);
-        r.shadowCastingMode = ShadowCastingMode.Off;
-        return r;
-    }
+        hand = new GameObject("BuildHand").transform;
+        goldText = UIHelpers.MakeText(hand, "", 0.016f, new Vector3(0f, 0.056f, 0f), goldColor);
 
-    static TextMeshPro MakeText(Transform parent, string text, float height, Vector3 localPos, Color color)
-    {
-        var go = new GameObject("Text");
-        go.transform.SetParent(parent, false);
-        go.transform.localPosition = localPos;
-        var t = go.AddComponent<TextMeshPro>();
-        t.text = text;
-        t.alignment = TextAlignmentOptions.Center;
-        t.textWrappingMode = TextWrappingModes.NoWrap;
-        t.fontStyle = FontStyles.Bold;
-        t.color = color;
-        t.rectTransform.sizeDelta = new Vector2(0.4f, height * 2f);
-        // calibrate: font size so that one line is `height` meters tall
-        t.fontSize = 1f;
-        float h = t.GetPreferredValues("Ag").y;
-        t.fontSize = h > 0f ? height / h : height * 10f;
-        return t;
-    }
-
-    /// <summary>Removes colliders and gameplay scripts; optionally replaces all materials (ghost).</summary>
-    static void Strip(GameObject go, Material replace)
-    {
-        foreach (var c in go.GetComponentsInChildren<Collider>(true))
+        for (int i = 0; i < towers.Length; i++)
         {
-            c.enabled = false;
-            Destroy(c);
-        }
-        foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true))
-            if (!(mb is CrystalSpin)) mb.enabled = false;
-        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
-        {
-            r.shadowCastingMode = ShadowCastingMode.Off;
-            if (replace == null) continue;
-            var mats = new Material[r.sharedMaterials.Length];
-            for (int i = 0; i < mats.Length; i++) mats[i] = replace;
-            r.sharedMaterials = mats;
+            TowerDef def = towers[i];
+            Transform cardRoot = new GameObject("Card_" + def.id).transform;
+            cardRoot.SetParent(hand, false);
+            float x = (i - (towers.Length - 1) * 0.5f) * cardSpacing;
+            cardRoot.localPosition = new Vector3(x, 0f, 0f);
+
+            Renderer background = UIHelpers.MakeBox(cardRoot, new Vector3(0.058f, 0.078f, 0.004f), Vector3.zero, def.color, uiMaterial);
+
+            // маленькая модель башни на карте
+            GameObject mini = Instantiate(def.prefab, cardRoot);
+            mini.name = "Mini_" + def.id;
+            UIHelpers.MakeVisualOnly(mini, null);
+            UIHelpers.FitModel(mini.transform, cardRoot, 0.042f, new Vector3(0f, 0.004f, -0.016f), Quaternion.Euler(-25f, 35f, 0f));
+
+            UIHelpers.MakeText(cardRoot, def.label.ToUpper(), 0.0075f, new Vector3(0f, 0.031f, -0.004f), Color.white);
+            TextMeshPro costText = UIHelpers.MakeText(cardRoot, def.costs[0].ToString(), 0.014f, new Vector3(0f, -0.029f, -0.004f), goldColor);
+
+            BoxCollider box = cardRoot.gameObject.AddComponent<BoxCollider>();
+            box.size = new Vector3(0.058f, 0.078f, 0.014f);
+
+            BuildCard card = cardRoot.gameObject.AddComponent<BuildCard>();
+            card.index = i;
+            card.background = background;
+            card.costText = costText;
+            cards.Add(card);
         }
     }
 
-    /// <summary>Scales and moves a model so its bounds fit `size` (meters) centered at localPos in `space`.</summary>
-    static void FitInto(Transform model, Transform space, float size, Vector3 localPos, Quaternion localRot)
+    // в очках карты на левом контроллере, на ПК - внизу экрана
+    void UpdateHandParent()
     {
-        model.localRotation = localRot;
-        model.localScale = Vector3.one;
-        model.localPosition = Vector3.zero;
-        var b = LocalBounds(model.gameObject, space);
-        float max = Mathf.Max(b.size.x, b.size.y, b.size.z);
-        if (max <= 0f) return;
-        model.localScale = Vector3.one * (size / max);
-        b = LocalBounds(model.gameObject, space);
-        model.localPosition += localPos - b.center;
+        Transform parent = leftHand;
+        Vector3 offset = handOffset;
+        if (PointerInput.UsingMouse())
+        {
+            parent = viewerCamera.transform;
+            offset = desktopOffset;
+        }
+
+        if (hand.parent != parent)
+        {
+            hand.SetParent(parent, false);
+            hand.localPosition = offset;
+        }
     }
 
-    static Bounds LocalBounds(GameObject go, Transform space)
+    // карты появляются, когда левый контроллер повёрнут к лицу и игрок смотрит на него
+    void UpdateHandReveal()
     {
-        bool first = true;
-        var result = new Bounds();
-        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        bool inHeadset = !PointerInput.UsingMouse();
+        bool show = true;
+        float handAngle = 0f;
+        float lookAngle = 0f;
+
+        if (inHeadset)
         {
-            var b = r.bounds;
-            for (int i = 0; i < 8; i++)
+            // Y - закрепить карты
+            if (OVRInput.GetDown(OVRInput.Button.Two, OVRInput.Controller.LTouch))
             {
-                var c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y,
-                                    (i & 4) == 0 ? b.min.z : b.max.z);
-                var p = space.InverseTransformPoint(c);
-                if (first) { result = new Bounds(p, Vector3.zero); first = false; }
-                else result.Encapsulate(p);
+                handPinned = !handPinned;
+                StartCoroutine(PointerInput.Vibrate(OVRInput.Controller.LTouch, 0.4f, 0.06f));
+            }
+
+            Transform eye = viewerCamera.transform;
+            Vector3 toHead = eye.position - leftHand.position;
+            Vector3 handSide = leftHand.TransformDirection(GetAxis(faceAxis));
+            handAngle = Vector3.Angle(handSide, toHead);
+            lookAngle = Vector3.Angle(eye.forward, -toHead);
+
+            // показываем и прячем на разных углах, чтобы карты не мигали
+            if (handShown)
+            {
+                show = handAngle < hideHandAngle && lookAngle < hideLookAngle;
+            }
+            else
+            {
+                show = handAngle < showHandAngle && lookAngle < showLookAngle;
+            }
+
+            if (handPinned) show = true;
+            if (hideWhileDragging && mode == Mode.Dragging) show = false;
+        }
+        handShown = show;
+
+        // плавное появление: масштаб от 0 до 1
+        float target = 0f;
+        if (show) target = 1f;
+        handReveal = Mathf.MoveTowards(handReveal, target, Time.deltaTime / revealTime);
+        float scale = Mathf.SmoothStep(0f, 1f, handReveal);
+        hand.gameObject.SetActive(handReveal > 0.001f);
+        hand.localScale = Vector3.one * Mathf.Max(scale, 0.001f);
+
+        ShowDebugAngles(inHeadset, handAngle, lookAngle, show);
+    }
+
+    void ShowDebugAngles(bool inHeadset, float handAngle, float lookAngle, bool show)
+    {
+        if (!debugAngles || !inHeadset)
+        {
+            if (debugText != null) debugText.gameObject.SetActive(false);
+            return;
+        }
+
+        if (debugText == null)
+        {
+            debugText = UIHelpers.MakeText(leftHand, "", 0.008f, new Vector3(0f, -0.04f, 0.02f), Color.white);
+        }
+
+        string state = "hide";
+        if (show) state = "SHOW";
+        if (handPinned) state = "PINNED";
+
+        debugText.gameObject.SetActive(true);
+        debugText.text = "axis " + faceAxis + "  hand " + Mathf.RoundToInt(handAngle) + "  look " + Mathf.RoundToInt(lookAngle) + "  " + state;
+        UIHelpers.FaceViewer(debugText.transform, viewerCamera.transform);
+    }
+
+    Vector3 GetAxis(HandAxis axis)
+    {
+        if (axis == HandAxis.Up) return Vector3.up;
+        if (axis == HandAxis.Down) return Vector3.down;
+        if (axis == HandAxis.Left) return Vector3.left;
+        if (axis == HandAxis.Right) return Vector3.right;
+        if (axis == HandAxis.Forward) return Vector3.forward;
+        return Vector3.back;
+    }
+
+    void UpdateCards()
+    {
+        goldText.text = "GOLD  " + GoldBank.Gold;
+
+        foreach (BuildCard card in cards)
+        {
+            TowerDef def = towers[card.index];
+            bool canBuy = GoldBank.Gold >= def.costs[0];
+
+            // не хватает золота - карта серая
+            if (canBuy)
+            {
+                card.background.material.SetColor("_BaseColor", def.color);
+                card.costText.color = goldColor;
+            }
+            else
+            {
+                card.background.material.SetColor("_BaseColor", Color.Lerp(def.color, Color.gray, 0.75f) * 0.6f);
+                card.costText.color = Color.gray;
+            }
+
+            // выбранная карта чуть больше
+            if (mode == Mode.Dragging && dragIndex == card.index)
+            {
+                card.transform.localScale = Vector3.one * 1.12f;
+            }
+            else
+            {
+                card.transform.localScale = Vector3.one;
             }
         }
-        return result;
     }
 
-    static void FitCollider(PlacedTower t)
+    // ---------- панель над башней ----------
+
+    void CreatePanel()
     {
-        var b = LocalBounds(t.gameObject, t.transform);
-        if (!t.TryGetComponent<BoxCollider>(out var col)) col = t.gameObject.AddComponent<BoxCollider>();
-        col.center = b.center;
-        col.size = b.size;
+        panel = new GameObject("TowerPanel").transform;
+        UIHelpers.MakeBox(panel, new Vector3(0.13f, 0.115f, 0.004f), new Vector3(0f, 0f, 0.004f), new Color(0.08f, 0.09f, 0.12f), uiMaterial);
+        panelTitle = UIHelpers.MakeText(panel, "", 0.012f, new Vector3(0f, 0.038f, -0.002f), Color.white);
+
+        upgradeButton = CreateButton(panel, new Vector3(0f, 0.004f, -0.004f), new Color(0.16f, 0.45f, 0.24f));
+        upgradeButton.onClick = UpgradeSelected;
+
+        sellButton = CreateButton(panel, new Vector3(0f, -0.034f, -0.004f), new Color(0.5f, 0.2f, 0.17f));
+        sellButton.onClick = SellSelected;
+
+        panel.gameObject.SetActive(false);
     }
 
-    IEnumerator FloatText(string text, Vector3 worldPos)
+    WorldButton CreateButton(Transform parent, Vector3 position, Color color)
     {
-        var holder = new GameObject("FloatText").transform;
-        holder.position = worldPos;
-        var t = MakeText(holder, text, 0.02f, Vector3.zero, GoldColor);
+        Transform buttonRoot = new GameObject("Button").transform;
+        buttonRoot.SetParent(parent, false);
+        buttonRoot.localPosition = position;
+
+        BoxCollider box = buttonRoot.gameObject.AddComponent<BoxCollider>();
+        box.size = new Vector3(0.115f, 0.032f, 0.012f);
+
+        WorldButton button = buttonRoot.gameObject.AddComponent<WorldButton>();
+        button.background = UIHelpers.MakeBox(buttonRoot, new Vector3(0.115f, 0.032f, 0.006f), Vector3.zero, color, uiMaterial);
+        button.normalColor = color;
+        button.hoverColor = Color.Lerp(color, Color.white, 0.3f);
+        button.label = UIHelpers.MakeText(buttonRoot, "", 0.011f, new Vector3(0f, 0f, -0.004f), Color.white);
+        button.UpdateColor();
+        return button;
+    }
+
+    // всплывающая надпись "+40"
+    IEnumerator FloatText(string text, Vector3 position)
+    {
+        Transform holder = new GameObject("FloatText").transform;
+        holder.position = position;
+        TextMeshPro tmp = UIHelpers.MakeText(holder, text, 0.02f, Vector3.zero, goldColor);
+
         float time = 0f;
         while (time < 1.1f)
         {
             time += Time.deltaTime;
-            holder.position = worldPos + Vector3.up * (0.07f * time);
-            if (viewerCamera != null) FaceViewer(holder, viewerCamera.transform);
-
-            t.alpha = Mathf.Clamp01(1.4f - time);
+            holder.position = position + Vector3.up * (0.07f * time);
+            UIHelpers.FaceViewer(holder, viewerCamera.transform);
+            tmp.alpha = Mathf.Clamp01(1.4f - time);
             yield return null;
         }
+
         Destroy(holder.gameObject);
     }
 
-    void Buzz(bool ok)
+    // короткая вибрация: успех - слабая, ошибка - сильнее
+    void Vibrate(bool success)
     {
-        if (!PointerInput.UsingMouse)
-            StartCoroutine(PointerInput.Buzz(ok ? 0.4f : 0.9f, ok ? 0.05f : 0.12f));
+        if (PointerInput.UsingMouse())
+        {
+            return;
+        }
+
+        if (success)
+        {
+            StartCoroutine(PointerInput.Vibrate(PointerInput.Hand, 0.4f, 0.05f));
+        }
+        else
+        {
+            StartCoroutine(PointerInput.Vibrate(PointerInput.Hand, 0.9f, 0.12f));
+        }
     }
 }

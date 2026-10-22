@@ -2,24 +2,25 @@ using Meta.XR.MRUtilityKit;
 using UnityEngine;
 using UnityEngine.XR;
 
-/// <summary>
-/// Chooses where MR Utility Kit gets the room from, BEFORE it loads (MRUK loads in its Awake):
-///  - on the headset (APK) or over Quest Link: only the real scanned room (Space Setup).
-///    If there is no scan, the headset offers Space Setup; the fake test room is never used here.
-///  - in the Editor without a headset: a sample room (desktop test mode).
-/// Put on the MRUK object.
-/// </summary>
+// Откуда брать комнату. Срабатывает раньше MRUK (он грузит комнату в своём Awake).
+// В очках - только отсканированная комната, на ПК без очков - тестовая.
 [DefaultExecutionOrder(-10000)]
 public class MRRoomSource : MonoBehaviour
 {
     void Awake()
     {
-        var mruk = GetComponent<MRUK>();
-        if (mruk == null) mruk = FindFirstObjectByType<MRUK>(FindObjectsInactive.Include);
-        if (mruk == null) return;
+        MRUK mruk = GetComponent<MRUK>();
 
         bool headset = XRSettings.isDeviceActive || !Application.isEditor;
-        mruk.SceneSettings.DataSource = headset ? MRUK.SceneDataSource.Device : MRUK.SceneDataSource.Prefab;
-        Debug.Log($"[PocketRift] room source: {mruk.SceneSettings.DataSource} (headset: {headset})");
+        if (headset)
+        {
+            mruk.SceneSettings.DataSource = MRUK.SceneDataSource.Device;
+        }
+        else
+        {
+            mruk.SceneSettings.DataSource = MRUK.SceneDataSource.Prefab;
+        }
+
+        Debug.Log("Комната: " + mruk.SceneSettings.DataSource);
     }
 }
