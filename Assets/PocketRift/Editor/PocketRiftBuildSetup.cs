@@ -126,6 +126,38 @@ public static class PocketRiftBuildSetup
         Debug.Log("[PocketRiftBuild] imported TMP Essential Resources");
     }
 
+    // ------------------------------------------------------------------ quality + room source
+    [MenuItem("Pocket Rift/Fix: Full Resolution + Real Room on Headset")]
+    public static void FixQualityAndRoom()
+    {
+        foreach (var path in new[] { "Assets/Settings/Mobile_RPAsset.asset", "Assets/Settings/PC_RPAsset.asset" })
+        {
+            var rp = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>(path);
+            if (rp == null) continue;
+            rp.renderScale = 1f;
+            EditorUtility.SetDirty(rp);
+            Debug.Log($"[PocketRiftBuild] {path}: render scale 1.0, MSAA {rp.msaaSampleCount}x");
+        }
+        AssetDatabase.SaveAssets();
+
+        if (EditorSceneManager.GetActiveScene().path != MRScene)
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            EditorSceneManager.OpenScene(MRScene, OpenSceneMode.Single);
+        }
+        var mruk = Object.FindFirstObjectByType<Meta.XR.MRUtilityKit.MRUK>(FindObjectsInactive.Include);
+        if (mruk == null)
+        {
+            Debug.LogError("[PocketRiftBuild] MRUK not found in the MR scene");
+            return;
+        }
+        if (mruk.GetComponent<MRRoomSource>() == null) mruk.gameObject.AddComponent<MRRoomSource>();
+        var scene = EditorSceneManager.GetActiveScene();
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("[PocketRiftBuild] MRRoomSource added: headset uses the real scanned room, desktop uses the sample room");
+    }
+
     // ------------------------------------------------------------------ grid check
     [MenuItem("Pocket Rift/Check Build Grid")]
     public static void CheckGrid()
