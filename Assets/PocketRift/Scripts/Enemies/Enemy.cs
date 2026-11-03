@@ -26,6 +26,8 @@ public class Enemy : MonoBehaviour
     float slowAmount;
     float slowTimer;
 
+    EnemyAnimator animator;
+
     // полоска здоровья
     Transform healthBar;
     Transform healthFill;
@@ -54,6 +56,13 @@ public class Enemy : MonoBehaviour
             CreateHealthBar();
         }
         UpdateHealthBar();
+
+        // у моба с моделью есть анимация (у заглушки нет)
+        animator = GetComponent<EnemyAnimator>();
+        if (animator != null)
+        {
+            animator.Setup(this);
+        }
         All.Add(this);
     }
 
@@ -106,6 +115,10 @@ public class Enemy : MonoBehaviour
 
         Vector3 target = PointOnPath(nextPoint);
         float speed = def.speed * speedMultiplier * (1f - slowAmount);
+        if (animator != null)
+        {
+            animator.speed = speedMultiplier * (1f - slowAmount);
+        }
         Vector3 newPos = Vector3.MoveTowards(transform.localPosition, target, speed * Time.deltaTime);
         progress += Vector3.Distance(transform.localPosition, newPos);
 
@@ -151,10 +164,17 @@ public class Enemy : MonoBehaviour
         }
         health -= amount;
         UpdateHealthBar();
+        if (animator != null)
+        {
+            animator.Hit();
+        }
 
         if (health <= 0f)
         {
             GoldBank.Add(def.reward);
+            // осколки цвета моба и надпись золота
+            Effects.Burst(HitPoint(), def.color, 12, def.size * 0.25f, 2.5f);
+            Effects.GoldText(HitPoint() + Vector3.up * def.size, def.reward);
             Remove();
         }
     }

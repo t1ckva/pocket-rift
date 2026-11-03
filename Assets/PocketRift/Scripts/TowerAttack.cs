@@ -25,6 +25,9 @@ public class TowerAttack : MonoBehaviour
     public float projectileSpeed = 8f;
     // высота дуги (ядро летит дугой, магия - прямо)
     public float projectileArc = 0f;
+    // след за снарядом и цвет искр
+    public Material trailMaterial;
+    public Color effectColor = Color.white;
 
     public Enemy target;
 
@@ -150,6 +153,22 @@ public class TowerAttack : MonoBehaviour
         ball.transform.localPosition = start;
         ball.transform.localScale = Vector3.one * projectileSize;
         ball.GetComponent<Renderer>().sharedMaterial = projectileMaterial;
+
+        // след за снарядом (ширина в метрах, поэтому умножаем на размер доски)
+        if (trailMaterial != null)
+        {
+            TrailRenderer trail = ball.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = trailMaterial;
+            trail.time = 0.25f;
+            trail.startWidth = projectileSize * board.lossyScale.x * 0.8f;
+            trail.endWidth = 0f;
+            trail.startColor = effectColor;
+            trail.endColor = new Color(effectColor.r, effectColor.g, effectColor.b, 0f);
+            trail.minVertexDistance = 0.002f;
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        // вспышка у точки выстрела
+        Effects.Burst(start, effectColor, 4, 0.07f, 1.5f);
 
         Projectile projectile = ball.AddComponent<Projectile>();
         projectile.target = target;

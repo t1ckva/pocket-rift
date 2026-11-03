@@ -324,6 +324,8 @@ public static class PocketRiftMRSetup
         waves.placer = placer;
         waves.uiMaterial = build.uiMaterial;
         waves.enemyMaterial = CreateMaterial("MR_Enemy", Color.white, "Universal Render Pipeline/Lit");
+        waves.kingTowerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + "/KingTower.prefab");
+        waves.grid = map.GetComponent<BuildGrid>();
         // здоровье, броня, скорость, жизни, награда, размер, цвет
         waves.enemies = new EnemyDef[]
         {
@@ -355,6 +357,7 @@ public static class PocketRiftMRSetup
         def.size = size;
         def.flying = flying;
         def.flyHeight = 1.3f;
+        def.prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + "/Enemy_" + id + ".prefab");
         ColorUtility.TryParseHtmlString(hexColor, out def.color);
         return def;
     }

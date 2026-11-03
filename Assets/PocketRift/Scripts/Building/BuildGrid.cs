@@ -200,6 +200,23 @@ public class BuildGrid : MonoBehaviour
         Occupy(cell, null);
     }
 
+    // запретить строить в квадрате вокруг точки (под королевской башней)
+    public void BlockArea(Vector3 center, float halfSize)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            for (int z = 0; z < height; z++)
+            {
+                float cellX = minX + x + 0.5f;
+                float cellZ = minZ + z + 0.5f;
+                if (Mathf.Abs(cellX - center.x) < halfSize && Mathf.Abs(cellZ - center.z) < halfSize)
+                {
+                    buildable[x, z] = false;
+                }
+            }
+        }
+    }
+
     // карта сетки текстом для проверки: . трава, # нельзя, T башня
     public string DebugText()
     {

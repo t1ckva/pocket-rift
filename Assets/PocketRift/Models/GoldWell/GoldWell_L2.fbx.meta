@@ -17,6 +17,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Dragon_Palette
+    second: {fileID: 2100000, guid: 3fb71962a6b0dba49bdc6fb599f267f3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: FrostCrystal
     second: {fileID: 2100000, guid: 7b2d4dfe6681a8242a3c2c934e7d237d, type: 2}
   - first:
@@ -27,6 +32,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Goblin_Palette
+    second: {fileID: 2100000, guid: b91611724f6055c40a24d78b19f76342, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: GoldLiquid
     second: {fileID: 2100000, guid: 56b509e08b7bbbe4091ca31ab98ac00d, type: 2}
   - first:
@@ -34,6 +44,26 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: GoldWell_Palette
     second: {fileID: 2100000, guid: 5d0781592341f49408eb5d27199b8db1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: KingTower_Palette
+    second: {fileID: 2100000, guid: ee5237fd79188f4469568853e394aa71, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ogre_Palette
+    second: {fileID: 2100000, guid: ce26d0c13a969274e9772d67cc9f6afc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Orc_Palette
+    second: {fileID: 2100000, guid: 91ad97539abd8f54aa4db9008b54c666, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Skeleton_Palette
+    second: {fileID: 2100000, guid: 6ab7bf7defef1ac4ab405e173a5ba1de, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

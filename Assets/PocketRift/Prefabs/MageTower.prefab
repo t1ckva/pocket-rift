@@ -89,6 +89,8 @@ MonoBehaviour:
   projectileSize: 0.2
   projectileSpeed: 10
   projectileArc: 0
+  trailMaterial: {fileID: 2100000, guid: 71843eb29272af3498f59f7f0d988e80, type: 2}
+  effectColor: {r: 0.8, g: 0.45, b: 1, a: 1}
   target: {fileID: 0}
 --- !u!1001 &4791815354198848436
 PrefabInstance:

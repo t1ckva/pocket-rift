@@ -14,8 +14,11 @@ public class WaveManager : MonoBehaviour
     public MapPlacement board;
     public PathWaypoints path;
     public MRBoardPlacer placer;
+    public BuildGrid grid;
     public Material uiMaterial;
     public Material enemyMaterial;
+    // модель королевской башни (пусто - простая заглушка)
+    public GameObject kingTowerPrefab;
 
     [Header("Мобы: гоблин, орк, скелет, дракончик, огр")]
     public EnemyDef[] enemies;
@@ -37,12 +40,15 @@ public class WaveManager : MonoBehaviour
     bool spawning;
     List<Enemy> pool = new List<Enemy>();
     TextMeshPro bigText;
+    KingTower kingTower;
 
     void Start()
     {
         lives = startLives;
         currentWave = 0;
         Enemy.All.Clear();
+        Effects.board = board.transform;
+        Effects.material = enemyMaterial;
         CreateKingTower();
 
         bigText = UIHelpers.MakeText(transform, "", 0.08f, Vector3.zero, Color.white);
@@ -172,6 +178,10 @@ public class WaveManager : MonoBehaviour
         }
 
         lives -= amount;
+        if (kingTower != null)
+        {
+            kingTower.Hit();
+        }
         if (lives <= 0)
         {
             lives = 0;
@@ -185,6 +195,12 @@ public class WaveManager : MonoBehaviour
         won = victory;
         StopAllCoroutines();
         spawning = false;
+
+        if (kingTower != null)
+        {
+            if (victory) kingTower.Celebrate();
+            else kingTower.Collapse();
+        }
 
         bigText.gameObject.SetActive(true);
         if (victory)
@@ -211,6 +227,10 @@ public class WaveManager : MonoBehaviour
             obj = CreatePlaceholder(def);
         }
         obj.name = def.id;
+        if (def.prefab != null)
+        {
+            obj.AddComponent<EnemyAnimator>();
+        }
         return obj.AddComponent<Enemy>();
     }
 
@@ -249,10 +269,34 @@ public class WaveManager : MonoBehaviour
         return part;
     }
 
-    // временная королевская башня в конце пути (модель сделаем позже)
+    // королевская башня в конце пути, воротами навстречу мобам
     void CreateKingTower()
     {
         Vector3 end = path.GetMapPoint(path.Count() - 1);
+        if (kingTowerPrefab != null)
+        {
+            Vector3 dir = end - path.GetMapPoint(path.Count() - 2);
+            dir.y = 0f;
+            dir.Normalize();
+
+            // башня стоит на поле задней стеной к концу дороги, мобы заходят в ворота
+            Vector3 center = end - dir * 0.95f;
+            GameObject model = Instantiate(kingTowerPrefab, board.transform);
+            model.name = "KingTower";
+            model.transform.localPosition = center;
+            model.transform.localRotation = Quaternion.LookRotation(-dir);
+            model.transform.localScale = Vector3.one * 0.8f;
+            kingTower = model.GetComponent<KingTower>();
+
+            // под башней строить нельзя
+            if (grid != null)
+            {
+                grid.EnsureReady();
+                grid.BlockArea(center, 1.2f);
+            }
+            return;
+        }
+
         GameObject tower = new GameObject("KingTower");
         tower.transform.SetParent(board.transform, false);
         tower.transform.localPosition = end;

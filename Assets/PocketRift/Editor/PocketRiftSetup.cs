@@ -18,11 +18,16 @@ public static class PocketRiftSetup
     static string[] materialNames =
     {
         "TD_Palette", "Water", "Tower_Palette", "Crystal", "FrostTower_Palette",
-        "FrostCrystal", "CannonTower_Palette", "GoldWell_Palette", "GoldLiquid"
+        "FrostCrystal", "CannonTower_Palette", "GoldWell_Palette", "GoldLiquid",
+        "Goblin_Palette", "Orc_Palette", "Skeleton_Palette", "Dragon_Palette", "Ogre_Palette", "KingTower_Palette"
     };
+
+    // мобы (модели в Models/Enemies)
+    static string[] enemyNames = { "Goblin", "Orc", "Skeleton", "Dragon", "Ogre" };
 
     // ядро пушки (своей модели нет, только материал)
     const string CannonballMaterial = "Cannonball";
+    const string TrailMaterial = "ProjectileTrail";
 
     [MenuItem("Pocket Rift/Setup Project")]
     public static void Run()
@@ -32,6 +37,7 @@ public static class PocketRiftSetup
         SetupModels();
         CreateMapPrefab();
         CreateAllTowers();
+        CreateEnemyPrefabs();
         CreateMainScene();
         AssetDatabase.SaveAssets();
         Debug.Log("Проект настроен");
@@ -45,6 +51,7 @@ public static class PocketRiftSetup
         CreateMaterials();
         SetupModels();
         CreateAllTowers();
+        CreateEnemyPrefabs();
         AssetDatabase.SaveAssets();
         Debug.Log("Башни обновлены");
     }
@@ -104,6 +111,20 @@ public static class PocketRiftSetup
         return mat;
     }
 
+    // след снарядов: без освещения, цвет берётся из самого следа
+    static void CreateTrailMaterial()
+    {
+        string path = MatDir + "/" + TrailMaterial + ".mat";
+        Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null)
+        {
+            mat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            AssetDatabase.CreateAsset(mat, path);
+        }
+        mat.SetColor("_BaseColor", Color.white);
+        EditorUtility.SetDirty(mat);
+    }
+
     static void CreateMaterials()
     {
         CreateMaterial("TD_Palette", "#FFFFFF", "TD_Palette", 0.1f, 0f);
@@ -116,6 +137,12 @@ public static class PocketRiftSetup
         CreateMaterial("GoldWell_Palette", "#FFFFFF", "GoldWell_Palette", 0.1f, 0f);
         CreateMaterial("GoldLiquid", "#FFC63A", null, 0.7f, 1.3f);
         CreateMaterial(CannonballMaterial, "#33333B", null, 0.5f, 0f);
+        foreach (string name in enemyNames)
+        {
+            CreateMaterial(name + "_Palette", "#FFFFFF", name + "_Palette", 0.1f, 0f);
+        }
+        CreateMaterial("KingTower_Palette", "#FFFFFF", "KingTower_Palette", 0.1f, 0f);
+        CreateTrailMaterial();
         AssetDatabase.SaveAssets();
     }
 
@@ -264,6 +291,7 @@ public static class PocketRiftSetup
         }
 
         TowerAttack attack = root.AddComponent<TowerAttack>();
+        attack.trailMaterial = LoadMaterial(TrailMaterial);
 
         // пушка: ядро дугой, взрыв по площади, только наземных
         if (name == "CannonTower")
@@ -276,6 +304,7 @@ public static class PocketRiftSetup
             attack.projectileSize = 0.25f;
             attack.projectileSpeed = 7f;
             attack.projectileArc = 1.2f;
+            attack.effectColor = new Color(0.55f, 0.52f, 0.5f);
         }
 
         // маг: пробивает броню, бьёт и летающих
@@ -285,6 +314,7 @@ public static class PocketRiftSetup
             attack.reload = new float[] { 0.7f, 0.6f, 0.5f };
             attack.ignoreArmor = true;
             attack.projectileMaterial = LoadMaterial("Crystal");
+            attack.effectColor = new Color(0.8f, 0.45f, 1f);
             attack.projectileSize = 0.2f;
             attack.projectileSpeed = 10f;
         }
@@ -297,9 +327,30 @@ public static class PocketRiftSetup
             attack.slow = new float[] { 0.35f, 0.45f, 0.55f };
             attack.slowSeconds = 1.5f;
             attack.projectileMaterial = LoadMaterial("FrostCrystal");
+            attack.effectColor = new Color(0.6f, 0.9f, 1f);
             attack.projectileSize = 0.18f;
             attack.projectileSpeed = 9f;
         }
+    }
+
+    // префабы мобов и королевской башни: пустой корень + модель внутри
+    static void CreateEnemyPrefabs()
+    {
+        foreach (string name in enemyNames)
+        {
+            GameObject root = new GameObject(name);
+            GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Models/Enemies/" + name + ".fbx");
+            PrefabUtility.InstantiatePrefab(model, root.transform);
+            PrefabUtility.SaveAsPrefabAsset(root, PrefabDir + "/Enemy_" + name + ".prefab");
+            Object.DestroyImmediate(root);
+        }
+
+        GameObject king = new GameObject("KingTower");
+        GameObject kingModel = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Models/KingTower/KingTower.fbx");
+        PrefabUtility.InstantiatePrefab(kingModel, king.transform);
+        king.AddComponent<KingTower>();
+        PrefabUtility.SaveAsPrefabAsset(king, PrefabDir + "/KingTower.prefab");
+        Object.DestroyImmediate(king);
     }
 
     static Material LoadMaterial(string name)

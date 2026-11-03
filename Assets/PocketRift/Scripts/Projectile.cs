@@ -15,6 +15,7 @@ public class Projectile : MonoBehaviour
     bool ignoreArmor;
     float slowSeconds;
     float arc;
+    Color color;
 
     Vector3 start;
     Vector3 end;
@@ -29,6 +30,7 @@ public class Projectile : MonoBehaviour
         ignoreArmor = tower.ignoreArmor;
         slowSeconds = tower.slowSeconds;
         arc = tower.projectileArc;
+        color = tower.effectColor;
 
         start = from;
         end = to;
@@ -65,6 +67,9 @@ public class Projectile : MonoBehaviour
     {
         if (splash > 0f)
         {
+            Effects.Blast(end, splash, new Color(1f, 0.6f, 0.2f));
+            Effects.Burst(end, new Color(0.45f, 0.42f, 0.4f), 8, 0.12f, 2.5f);
+
             // взрыв: задеваем всех рядом (копия списка, мобы могут умереть)
             foreach (Enemy enemy in Enemy.All.ToArray())
             {
@@ -79,6 +84,7 @@ public class Projectile : MonoBehaviour
         }
         else if (target != null && target.gameObject.activeSelf)
         {
+            Effects.Burst(end, color, 5, 0.07f, 1.8f);
             HitEnemy(target);
         }
 

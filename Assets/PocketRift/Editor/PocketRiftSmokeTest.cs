@@ -77,11 +77,13 @@ public static class PocketRiftSmokeTest
         if (step == 7 && time > 18f) { DamageTest(); step++; }
         if (step == 8 && time > 19f) { BuildFightTowers(); step++; }
         if (step == 9 && time > 21f) { CheckShooting(); step++; }
-        if (step == 10 && time > 26f) { CheckFight(); step++; }
-        if (step == 11 && time > 27f) { CheckWaves(); step++; }
-        if (step == 12 && time > 28f) { WinTest(); step++; }
-        if (step == 13 && time > 29f) { LoseTest(); step++; }
-        if (step == 14 && time > 30f) { Finish(); step++; }
+        if (step == 10 && time > 22f) { EffectsDemo(); step++; }
+        if (step == 11 && time > 22.2f) { EffectsShot(); step++; }
+        if (step == 12 && time > 26f) { CheckFight(); step++; }
+        if (step == 13 && time > 27f) { CheckWaves(); step++; }
+        if (step == 14 && time > 28f) { WinTest(); step++; }
+        if (step == 15 && time > 29f) { LoseTest(); step++; }
+        if (step == 16 && time > 30f) { Finish(); step++; }
     }
 
     // вызов закрытого метода (как будто игрок нажал кнопку)
@@ -228,6 +230,8 @@ public static class PocketRiftSmokeTest
         Debug.Log("Тест: разброс мобов по ширине " + (maxX - minX).ToString("F2"));
 
         TakeScreenshot(ground.transform, "Docs/Screenshots/SmokeTest_Mobs.png", new Vector3(0.25f, 0.3f, -0.35f));
+        TakeCloseUp(ground.transform, "Docs/Screenshots/SmokeTest_Mob_Close.png", 2.2f, 0.5f);
+        TakeCloseUp(dragon.transform, "Docs/Screenshots/SmokeTest_Dragon_Close.png", 2.5f, 0f);
     }
 
     static void PauseStart()
@@ -368,6 +372,25 @@ public static class PocketRiftSmokeTest
         TakeScreenshot(mage.transform, "Docs/Screenshots/SmokeTest_Fight.png", new Vector3(0.3f, 0.25f, -0.3f));
     }
 
+    static Vector3 demoPoint;
+
+    // эффекты рядом с башней мага: взрыв ядра, осколки, искры, надпись золота
+    static void EffectsDemo()
+    {
+        PlacedTower mage = FindTower("MageTower");
+        demoPoint = mage.transform.localPosition + new Vector3(1.5f, 0.6f, 0f);
+        Effects.Blast(demoPoint + new Vector3(0f, 0f, 1.2f), 1.2f, new Color(1f, 0.6f, 0.2f));
+        Effects.Burst(demoPoint, new Color(0.72f, 0.85f, 0.29f), 12, 0.08f, 2.5f);
+        Effects.Burst(demoPoint + new Vector3(0f, 0.4f, -1f), new Color(0.8f, 0.45f, 1f), 6, 0.07f, 1.8f);
+        Effects.GoldText(demoPoint + Vector3.up * 0.5f, 5);
+    }
+
+    static void EffectsShot()
+    {
+        PlacedTower mage = FindTower("MageTower");
+        TakeCloseUp(mage.transform, "Docs/Screenshots/SmokeTest_Effects.png", 5f, 0.8f);
+    }
+
     static void CheckFight()
     {
         WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
@@ -386,6 +409,13 @@ public static class PocketRiftSmokeTest
         bool mageHits = (bool)Call(mage.GetComponent<TowerAttack>(), "CanHit", dragon);
         Debug.Log("Тест: по дракончику пушка " + cannonHits + ", маг " + mageHits + " (ожидается False, True)");
         dragon.Remove();
+
+        KingTower king = Object.FindFirstObjectByType<KingTower>();
+        Debug.Log("Тест: королевская башня есть " + (king != null));
+        if (king != null)
+        {
+            TakeCloseUp(king.transform, "Docs/Screenshots/SmokeTest_KingTower.png", 7f, 2f);
+        }
     }
 
     static void CheckWaves()
@@ -435,14 +465,30 @@ public static class PocketRiftSmokeTest
         Debug.Log("Тест: поражение - жизней " + waves.lives + ", конец игры " + waves.gameOver + ", победа " + waves.won + " (ожидается 0, True, False)");
     }
 
+    // снимок вблизи: камера спереди объекта, расстояние и высота в клетках доски
+    static void TakeCloseUp(Transform target, string fileName, float distance, float lookHeight)
+    {
+        float tile = target.parent.lossyScale.x;
+        Vector3 up = target.parent.up;
+        Vector3 look = target.position + up * lookHeight * tile;
+        Vector3 offset = (target.forward * distance + up * distance * 0.45f + target.right * distance * 0.35f) * tile;
+        TakeScreenshot(look, fileName, offset);
+    }
+
     static void TakeScreenshot(Transform target, string fileName, Vector3 offset)
+    {
+        TakeScreenshot(target.position, fileName, offset);
+    }
+
+    static void TakeScreenshot(Vector3 target, string fileName, Vector3 offset)
     {
         Camera mainCamera = Object.FindFirstObjectByType<MRBoardPlacer>().viewer.GetComponent<Camera>();
 
         Camera cam = new GameObject("TestCamera").AddComponent<Camera>();
         cam.CopyFrom(mainCamera);
-        cam.transform.position = target.position + offset;
-        cam.transform.LookAt(target.position);
+        cam.transform.position = target + offset;
+        cam.transform.LookAt(target);
+        cam.nearClipPlane = 0.002f;
 
         RenderTexture texture = new RenderTexture(1600, 900, 24);
         cam.targetTexture = texture;
