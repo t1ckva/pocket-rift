@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3115299612906120853}
   - component: {fileID: 1814398324215021495}
+  - component: {fileID: 477851585973383124}
   m_Layer: 0
   m_Name: CannonTower
   m_TagString: Untagged
@@ -52,6 +53,43 @@ MonoBehaviour:
   - {fileID: 5411093064579055236}
   - {fileID: 5778627661747141968}
   currentLevel: 0
+--- !u!114 &477851585973383124
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5641721442115759924}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a63eaa6eb25a1f444927f125516f3af5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TowerAttack
+  damage:
+  - 30
+  - 45
+  - 65
+  reload:
+  - 1.3
+  - 1.15
+  - 1
+  splash:
+  - 1
+  - 1.2
+  - 1.4
+  slow:
+  - 0
+  - 0
+  - 0
+  slowSeconds: 1.5
+  hitsGround: 1
+  hitsFlying: 0
+  ignoreArmor: 0
+  projectileMaterial: {fileID: 2100000, guid: cc4f0f9ce383fe441b4783af148f25cd, type: 2}
+  projectileSize: 0.25
+  projectileSpeed: 7
+  projectileArc: 1.2
+  target: {fileID: 0}
 --- !u!1001 &4500186560366859487
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -129,7 +167,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99af9706c7308bf448bf51b757049dd5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TurretAim
-  range: 4
   turnSpeed: 140
   idleSpeed: 12
   firePoint: {fileID: 0}
@@ -235,7 +272,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99af9706c7308bf448bf51b757049dd5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TurretAim
-  range: 4.75
   turnSpeed: 170
   idleSpeed: 12
   firePoint: {fileID: 0}
@@ -331,7 +367,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 99af9706c7308bf448bf51b757049dd5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TurretAim
-  range: 5.5
   turnSpeed: 200
   idleSpeed: 12
   firePoint: {fileID: 0}

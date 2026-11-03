@@ -21,6 +21,9 @@ public static class PocketRiftSetup
         "FrostCrystal", "CannonTower_Palette", "GoldWell_Palette", "GoldLiquid"
     };
 
+    // ядро пушки (своей модели нет, только материал)
+    const string CannonballMaterial = "Cannonball";
+
     [MenuItem("Pocket Rift/Setup Project")]
     public static void Run()
     {
@@ -112,6 +115,7 @@ public static class PocketRiftSetup
         CreateMaterial("CannonTower_Palette", "#FFFFFF", "CannonTower_Palette", 0.1f, 0f);
         CreateMaterial("GoldWell_Palette", "#FFFFFF", "GoldWell_Palette", 0.1f, 0f);
         CreateMaterial("GoldLiquid", "#FFC63A", null, 0.7f, 1.3f);
+        CreateMaterial(CannonballMaterial, "#33333B", null, 0.5f, 0f);
         AssetDatabase.SaveAssets();
     }
 
@@ -224,7 +228,6 @@ public static class PocketRiftSetup
             if (name == "CannonTower")
             {
                 TurretAim aim = FindChild(level.transform, "Turret_L").gameObject.AddComponent<TurretAim>();
-                aim.range = 4f + 0.75f * i;
                 aim.turnSpeed = 140f + 30f * i;
             }
 
@@ -246,8 +249,62 @@ public static class PocketRiftSetup
             upgrade.levels[i] = level;
         }
 
+        SetupAttack(root, name);
+
         PrefabUtility.SaveAsPrefabAsset(root, PrefabDir + "/" + name + ".prefab");
         Object.DestroyImmediate(root);
+    }
+
+    // урон, перезарядка и снаряд башни по уровням
+    static void SetupAttack(GameObject root, string name)
+    {
+        if (name == "GoldWell")
+        {
+            return;
+        }
+
+        TowerAttack attack = root.AddComponent<TowerAttack>();
+
+        // пушка: ядро дугой, взрыв по площади, только наземных
+        if (name == "CannonTower")
+        {
+            attack.damage = new float[] { 30f, 45f, 65f };
+            attack.reload = new float[] { 1.3f, 1.15f, 1f };
+            attack.splash = new float[] { 1f, 1.2f, 1.4f };
+            attack.hitsFlying = false;
+            attack.projectileMaterial = LoadMaterial(CannonballMaterial);
+            attack.projectileSize = 0.25f;
+            attack.projectileSpeed = 7f;
+            attack.projectileArc = 1.2f;
+        }
+
+        // маг: пробивает броню, бьёт и летающих
+        if (name == "MageTower")
+        {
+            attack.damage = new float[] { 20f, 30f, 42f };
+            attack.reload = new float[] { 0.7f, 0.6f, 0.5f };
+            attack.ignoreArmor = true;
+            attack.projectileMaterial = LoadMaterial("Crystal");
+            attack.projectileSize = 0.2f;
+            attack.projectileSpeed = 10f;
+        }
+
+        // лёд: слабый урон, замедляет, бьёт и летающих
+        if (name == "FrostTower")
+        {
+            attack.damage = new float[] { 6f, 9f, 13f };
+            attack.reload = new float[] { 0.9f, 0.8f, 0.7f };
+            attack.slow = new float[] { 0.35f, 0.45f, 0.55f };
+            attack.slowSeconds = 1.5f;
+            attack.projectileMaterial = LoadMaterial("FrostCrystal");
+            attack.projectileSize = 0.18f;
+            attack.projectileSpeed = 9f;
+        }
+    }
+
+    static Material LoadMaterial(string name)
+    {
+        return AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/" + name + ".mat");
     }
 
     static void SetupGoldWell(GameObject level, int index)

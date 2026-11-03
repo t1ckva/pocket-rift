@@ -6,7 +6,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 
 // Автотест MR-сцены без очков: доска, постройка башен, улучшение, продажа, волны мобов,
-// жизни, победа и поражение. Скриншоты в Docs/Screenshots. Результат в Console (строки "Тест:").
+// бой (урон, броня, замедление, выстрелы башен), жизни, победа и поражение. Скриншоты в Docs/Screenshots. Результат в Console (строки "Тест:").
 // Меню: Pocket Rift > Run Smoke Test
 [InitializeOnLoad]
 public static class PocketRiftSmokeTest
@@ -17,6 +17,7 @@ public static class PocketRiftSmokeTest
     static int step;
     static int errors;
     static float savedProgress;
+    static int goldBeforeFight;
 
     // после входа в Play Unity перезагружает скрипты - продолжаем тест
     static PocketRiftSmokeTest()
@@ -73,10 +74,14 @@ public static class PocketRiftSmokeTest
         if (step == 4 && time > 14f) { CheckWalking(); step++; }
         if (step == 5 && time > 15f) { PauseStart(); step++; }
         if (step == 6 && time > 17f) { PauseCheck(); step++; }
-        if (step == 7 && time > 18f) { CheckWaves(); step++; }
-        if (step == 8 && time > 19f) { WinTest(); step++; }
-        if (step == 9 && time > 20f) { LoseTest(); step++; }
-        if (step == 10 && time > 21f) { Finish(); step++; }
+        if (step == 7 && time > 18f) { DamageTest(); step++; }
+        if (step == 8 && time > 19f) { BuildFightTowers(); step++; }
+        if (step == 9 && time > 21f) { CheckShooting(); step++; }
+        if (step == 10 && time > 26f) { CheckFight(); step++; }
+        if (step == 11 && time > 27f) { CheckWaves(); step++; }
+        if (step == 12 && time > 28f) { WinTest(); step++; }
+        if (step == 13 && time > 29f) { LoseTest(); step++; }
+        if (step == 14 && time > 30f) { Finish(); step++; }
     }
 
     // вызов закрытого метода (как будто игрок нажал кнопку)
@@ -178,6 +183,8 @@ public static class PocketRiftSmokeTest
     static void StartWave()
     {
         WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        // пушка пока не стреляет, чтобы проверить ходьбу; включим перед боем
+        FindTower("CannonTower").GetComponent<TowerAttack>().enabled = false;
         waves.OnWaveButton();
         // дракончика добавляем вручную, в первой волне его нет
         Call(waves, "Spawn", waves.enemies[3], 1f);
@@ -238,6 +245,147 @@ public static class PocketRiftSmokeTest
         MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
         Call(placer, "SetBoardVisible", true);
         Call(placer, "Confirm");
+    }
+
+    static Enemy SpawnTestEnemy(int index)
+    {
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        Call(waves, "Spawn", waves.enemies[index], 1f);
+        return Enemy.All[Enemy.All.Count - 1];
+    }
+
+    // урон, броня, магия сквозь броню, золото за убийство, замедление
+    static void DamageTest()
+    {
+        Enemy skeleton = SpawnTestEnemy(2);
+        skeleton.TakeDamage(100f, false);
+        Debug.Log("Тест: скелет после 100 урона по броне - здоровье " + skeleton.health + " (ожидается " + (skeleton.maxHealth - 50f) + ")");
+
+        int gold = GoldBank.Gold;
+        skeleton.TakeDamage(skeleton.health, true);
+        bool dead = !Enemy.All.Contains(skeleton);
+        Debug.Log("Тест: скелет после магии убит " + dead + ", золото +" + (GoldBank.Gold - gold) + " (ожидается True, +12)");
+
+        Enemy goblin = SpawnTestEnemy(0);
+        goblin.Slow(0.5f, 1.5f);
+        Debug.Log("Тест: гоблин замедлен " + goblin.IsSlowed() + " (ожидается True)");
+        goblin.Remove();
+    }
+
+    // свободная клетка ближе всего к точке на доске
+    static Vector2Int FindCellNear(BuildGrid grid, Vector3 mapPoint)
+    {
+        Vector2Int best = Vector2Int.zero;
+        float bestDistance = float.MaxValue;
+        for (int z = 0; z < grid.height; z++)
+        {
+            for (int x = 0; x < grid.width; x++)
+            {
+                Vector2Int cell = new Vector2Int(x, z);
+                if (!grid.CanBuild(cell)) continue;
+
+                float distance = Vector3.Distance(grid.FootprintCenter(cell), mapPoint);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = cell;
+                }
+            }
+        }
+        return best;
+    }
+
+    static void BuildAt(BuildManager build, int card, Vector3 mapPoint)
+    {
+        Call(build, "BeginDrag", card);
+        SetField(build, "ghostCell", FindCellNear(build.grid, mapPoint));
+        SetField(build, "ghostValid", true);
+        Call(build, "TryBuild");
+    }
+
+    // маг и лёд у дороги перед мобами
+    static void BuildFightTowers()
+    {
+        BuildManager build = Object.FindFirstObjectByType<BuildManager>();
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        GoldBank.Add(500);
+        FindTower("CannonTower").GetComponent<TowerAttack>().enabled = true;
+
+        // точка дороги чуть впереди первого моба
+        Enemy leader = FirstGroundEnemy();
+        foreach (Enemy enemy in Enemy.All)
+        {
+            if (enemy.progress > leader.progress) leader = enemy;
+        }
+        int ahead = 0;
+        float bestDistance = float.MaxValue;
+        for (int i = 0; i < waves.path.Count(); i++)
+        {
+            float distance = Vector3.Distance(waves.path.GetMapPoint(i), leader.transform.localPosition);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                ahead = i;
+            }
+        }
+        ahead = Mathf.Min(ahead + 6, waves.path.Count() - 1);
+        Vector3 point = waves.path.GetMapPoint(ahead);
+
+        BuildAt(build, 0, point);
+        BuildAt(build, 1, point);
+        Call(build, "Deselect");
+
+        // ещё мобов для боя, вместе с дракончиком
+        for (int i = 0; i < 4; i++) SpawnTestEnemy(1);
+        SpawnTestEnemy(3);
+
+        goldBeforeFight = GoldBank.Gold;
+        Debug.Log("Тест: маг и лёд построены у точки " + ahead + ", башен на доске " + Object.FindObjectsByType<PlacedTower>(FindObjectsSortMode.None).Length);
+    }
+
+    static void CheckShooting()
+    {
+        int projectiles = Object.FindObjectsByType<Projectile>(FindObjectsSortMode.None).Length;
+        int hurt = 0;
+        foreach (Enemy enemy in Enemy.All)
+        {
+            if (enemy.health < enemy.maxHealth) hurt++;
+        }
+
+        // кто во что целится
+        string targets = "";
+        foreach (TowerAttack attack in Object.FindObjectsByType<TowerAttack>(FindObjectsSortMode.None))
+        {
+            PlacedTower placed = attack.GetComponent<PlacedTower>();
+            if (placed == null) continue;
+            string targetName = "нет";
+            if (attack.target != null) targetName = attack.target.def.id;
+            targets += placed.def.id + " -> " + targetName + "; ";
+        }
+        Debug.Log("Тест: снарядов в воздухе " + projectiles + ", раненых мобов " + hurt + ", цели: " + targets);
+
+        PlacedTower mage = FindTower("MageTower");
+        TakeScreenshot(mage.transform, "Docs/Screenshots/SmokeTest_Fight.png", new Vector3(0.3f, 0.25f, -0.3f));
+    }
+
+    static void CheckFight()
+    {
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        int slowed = 0;
+        foreach (Enemy enemy in Enemy.All)
+        {
+            if (enemy.IsSlowed()) slowed++;
+        }
+        Debug.Log("Тест: после боя мобов осталось " + Enemy.All.Count + ", замедлено " + slowed + ", золото за убийства +" + (GoldBank.Gold - goldBeforeFight) + ", жизней " + waves.lives);
+
+        // пушка не целится в летающих
+        PlacedTower cannon = FindTower("CannonTower");
+        PlacedTower mage = FindTower("MageTower");
+        Enemy dragon = SpawnTestEnemy(3);
+        bool cannonHits = (bool)Call(cannon.GetComponent<TowerAttack>(), "CanHit", dragon);
+        bool mageHits = (bool)Call(mage.GetComponent<TowerAttack>(), "CanHit", dragon);
+        Debug.Log("Тест: по дракончику пушка " + cannonHits + ", маг " + mageHits + " (ожидается False, True)");
+        dragon.Remove();
     }
 
     static void CheckWaves()

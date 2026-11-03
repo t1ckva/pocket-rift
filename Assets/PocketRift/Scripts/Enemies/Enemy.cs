@@ -1,15 +1,17 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Моб: идёт по маршруту и, дойдя до королевской башни, снимает жизни.
+// Моб: идёт по маршруту, получает урон от башен, за убийство даёт золото.
+// Дойдя до королевской башни, снимает жизни.
 // Моб - дочерний объект доски, поэтому всё считается в клетках.
 public class Enemy : MonoBehaviour
 {
-    // все мобы на доске (по этому списку башни будут выбирать цель)
+    // все мобы на доске (по этому списку башни выбирают цель)
     public static List<Enemy> All = new List<Enemy>();
 
     public EnemyDef def;
     public float health;
+    public float maxHealth;
     // сколько клеток прошёл по маршруту
     public float progress;
 
@@ -20,19 +22,38 @@ public class Enemy : MonoBehaviour
     float sideOffset;
     float speedMultiplier;
 
+    // замедление от ледяной башни
+    float slowAmount;
+    float slowTimer;
+
+    // полоска здоровья
+    Transform healthBar;
+    Transform healthFill;
+    Renderer healthFillRenderer;
+    const float BarWidth = 0.8f;
+
     public void Setup(EnemyDef enemyDef, float healthMultiplier, PathWaypoints wayPoints, WaveManager manager)
     {
         def = enemyDef;
         path = wayPoints;
         waves = manager;
-        health = def.health * healthMultiplier;
+        maxHealth = def.health * healthMultiplier;
+        health = maxHealth;
         progress = 0f;
         nextPoint = 1;
         sideOffset = Random.Range(-0.35f, 0.35f);
         speedMultiplier = Random.Range(0.9f, 1.1f);
+        slowAmount = 0f;
+        slowTimer = 0f;
 
         transform.localPosition = PointOnPath(0);
         transform.localRotation = Quaternion.identity;
+
+        if (healthBar == null)
+        {
+            CreateHealthBar();
+        }
+        UpdateHealthBar();
         All.Add(this);
     }
 
@@ -56,6 +77,16 @@ public class Enemy : MonoBehaviour
         return point;
     }
 
+    // середина тела в координатах доски (сюда летят снаряды)
+    public Vector3 HitPoint()
+    {
+        if (def.flying)
+        {
+            return transform.localPosition;
+        }
+        return transform.localPosition + Vector3.up * def.size;
+    }
+
     void Update()
     {
         if (WaveManager.Paused)
@@ -63,8 +94,18 @@ public class Enemy : MonoBehaviour
             return;
         }
 
+        // замедление проходит со временем
+        if (slowTimer > 0f)
+        {
+            slowTimer -= Time.deltaTime;
+            if (slowTimer <= 0f)
+            {
+                slowAmount = 0f;
+            }
+        }
+
         Vector3 target = PointOnPath(nextPoint);
-        float speed = def.speed * speedMultiplier;
+        float speed = def.speed * speedMultiplier * (1f - slowAmount);
         Vector3 newPos = Vector3.MoveTowards(transform.localPosition, target, speed * Time.deltaTime);
         progress += Vector3.Distance(transform.localPosition, newPos);
 
@@ -78,6 +119,12 @@ public class Enemy : MonoBehaviour
         }
         transform.localPosition = newPos;
 
+        // полоска всегда лицом к игроку
+        if (healthBar.gameObject.activeSelf && Camera.main != null)
+        {
+            UIHelpers.FaceViewer(healthBar, Camera.main.transform);
+        }
+
         // дошли до точки - идём к следующей, последняя точка - башня
         if (Vector3.Distance(newPos, target) < 0.02f)
         {
@@ -90,9 +137,82 @@ public class Enemy : MonoBehaviour
         }
     }
 
+    // урон от башни. ignoreArmor - магия, броня не помогает
+    public void TakeDamage(float amount, bool ignoreArmor)
+    {
+        if (health <= 0f)
+        {
+            return;
+        }
+
+        if (!ignoreArmor)
+        {
+            amount = amount * (1f - def.armor);
+        }
+        health -= amount;
+        UpdateHealthBar();
+
+        if (health <= 0f)
+        {
+            GoldBank.Add(def.reward);
+            Remove();
+        }
+    }
+
+    // замедление: берём самое сильное и продлеваем время
+    public void Slow(float amount, float seconds)
+    {
+        slowAmount = Mathf.Max(slowAmount, amount);
+        slowTimer = Mathf.Max(slowTimer, seconds);
+    }
+
+    public bool IsSlowed()
+    {
+        return slowTimer > 0f;
+    }
+
     public void Remove()
     {
         All.Remove(this);
         gameObject.SetActive(false);
+    }
+
+    void CreateHealthBar()
+    {
+        // над головой (у летуна - над спиной)
+        float height = def.size * 2f + 0.3f;
+        if (def.flying)
+        {
+            height = def.size + 0.35f;
+        }
+
+        healthBar = new GameObject("HealthBar").transform;
+        healthBar.SetParent(transform, false);
+        healthBar.localPosition = new Vector3(0f, height, 0f);
+
+        // тёмная подложка и зелёная полоска чуть ближе к игроку
+        UIHelpers.MakeBox(healthBar, new Vector3(BarWidth + 0.06f, 0.16f, 0.02f), Vector3.zero, new Color(0.1f, 0.1f, 0.12f), waves.uiMaterial);
+        healthFillRenderer = UIHelpers.MakeBox(healthBar, new Vector3(BarWidth, 0.1f, 0.02f), new Vector3(0f, 0f, -0.02f), Color.green, waves.uiMaterial);
+        healthFill = healthFillRenderer.transform;
+    }
+
+    void UpdateHealthBar()
+    {
+        float part = Mathf.Clamp01(health / maxHealth);
+
+        // полную полоску не показываем, чтобы не мешала
+        healthBar.gameObject.SetActive(part < 1f);
+
+        // полоска уменьшается к левому краю
+        healthFill.localScale = new Vector3(BarWidth * part, 0.1f, 0.02f);
+        healthFill.localPosition = new Vector3(-BarWidth * (1f - part) / 2f, 0f, -0.02f);
+
+        // зелёная -> жёлтая -> красная
+        Color color = Color.Lerp(Color.red, Color.yellow, part * 2f);
+        if (part > 0.5f)
+        {
+            color = Color.Lerp(Color.yellow, Color.green, (part - 0.5f) * 2f);
+        }
+        healthFillRenderer.material.SetColor("_BaseColor", color);
     }
 }

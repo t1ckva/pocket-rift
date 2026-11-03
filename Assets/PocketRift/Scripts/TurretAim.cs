@@ -1,10 +1,8 @@
 using UnityEngine;
 
-// Поворот пушки к ближайшему врагу в радиусе. Висит на Turret_L#.
+// Поворот пушки к цели башни (цель выбирает TowerAttack). Висит на Turret_L#.
 public class TurretAim : MonoBehaviour
 {
-    // радиус в клетках
-    public float range = 4.5f;
     public float turnSpeed = 160f;
     // медленный поворот, когда врагов нет
     public float idleSpeed = 12f;
@@ -14,9 +12,12 @@ public class TurretAim : MonoBehaviour
 
     // направление ствола в локальных координатах
     Vector3 barrelDirection = Vector3.forward;
+    TowerAttack attack;
 
     void Start()
     {
+        attack = GetComponentInParent<TowerAttack>();
+
         if (firePoint == null)
         {
             foreach (Transform child in GetComponentsInChildren<Transform>())
@@ -43,8 +44,16 @@ public class TurretAim : MonoBehaviour
 
     void Update()
     {
-        target = FindTarget();
+        target = null;
+        if (attack != null && attack.target != null)
+        {
+            target = attack.target.transform;
+        }
 
+        if (WaveManager.Paused)
+        {
+            return;
+        }
         if (target == null)
         {
             transform.Rotate(0f, idleSpeed * Time.deltaTime, 0f);
@@ -60,28 +69,5 @@ public class TurretAim : MonoBehaviour
 
         float step = Mathf.Clamp(angle, -turnSpeed * Time.deltaTime, turnSpeed * Time.deltaTime);
         transform.Rotate(transform.up, step, Space.World);
-    }
-
-    Transform FindTarget()
-    {
-        // радиус переводим в метры с учётом размера доски
-        float maxDistance = range * transform.lossyScale.x;
-        Transform nearest = null;
-
-        foreach (Enemy enemy in Enemy.All)
-        {
-            // пушка не стреляет по летающим
-            if (enemy.def.flying)
-            {
-                continue;
-            }
-            float distance = Vector3.Distance(enemy.transform.position, transform.position);
-            if (distance < maxDistance)
-            {
-                maxDistance = distance;
-                nearest = enemy.transform;
-            }
-        }
-        return nearest;
     }
 }

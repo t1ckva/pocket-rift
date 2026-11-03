@@ -9,11 +9,13 @@ public class EnemyDef
     public GameObject prefab;
 
     public float health = 60f;
+    // броня: какую часть урона гасит (0.5 = половину). Магия броню пробивает
+    public float armor = 0f;
     // скорость в клетках в секунду
     public float speed = 1.5f;
     // сколько жизней снимает, если дошёл до башни
     public int lives = 1;
-    // золото за убийство (пригодится в бою)
+    // золото за убийство
     public int reward = 5;
 
     // размер в клетках

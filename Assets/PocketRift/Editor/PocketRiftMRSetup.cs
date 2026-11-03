@@ -324,14 +324,14 @@ public static class PocketRiftMRSetup
         waves.placer = placer;
         waves.uiMaterial = build.uiMaterial;
         waves.enemyMaterial = CreateMaterial("MR_Enemy", Color.white, "Universal Render Pipeline/Lit");
-        // здоровье, скорость, жизни, награда, размер, цвет
+        // здоровье, броня, скорость, жизни, награда, размер, цвет
         waves.enemies = new EnemyDef[]
         {
-            CreateEnemyDef("Goblin", 60f, 1.6f, 1, 5, 0.3f, "#B8D94A", false),
-            CreateEnemyDef("Orc", 120f, 1.1f, 1, 8, 0.4f, "#D9483B", false),
-            CreateEnemyDef("Skeleton", 150f, 0.8f, 2, 12, 0.4f, "#B8C4D6", false),
-            CreateEnemyDef("Dragon", 110f, 1.2f, 2, 12, 0.45f, "#F28C28", true),
-            CreateEnemyDef("Ogre", 900f, 0.55f, 5, 60, 0.65f, "#8E4FC9", false)
+            CreateEnemyDef("Goblin", 70f, 0f, 1.6f, 1, 5, 0.3f, "#B8D94A", false),
+            CreateEnemyDef("Orc", 140f, 0f, 1.1f, 1, 8, 0.4f, "#D9483B", false),
+            CreateEnemyDef("Skeleton", 170f, 0.5f, 0.8f, 2, 12, 0.4f, "#B8C4D6", false),
+            CreateEnemyDef("Dragon", 125f, 0f, 1.2f, 2, 12, 0.45f, "#F28C28", true),
+            CreateEnemyDef("Ogre", 1000f, 0.25f, 0.55f, 5, 60, 0.65f, "#8E4FC9", false)
         };
         build.waves = waves;
 
@@ -343,11 +343,12 @@ public static class PocketRiftMRSetup
         };
     }
 
-    static EnemyDef CreateEnemyDef(string id, float health, float speed, int lives, int reward, float size, string hexColor, bool flying)
+    static EnemyDef CreateEnemyDef(string id, float health, float armor, float speed, int lives, int reward, float size, string hexColor, bool flying)
     {
         EnemyDef def = new EnemyDef();
         def.id = id;
         def.health = health;
+        def.armor = armor;
         def.speed = speed;
         def.lives = lives;
         def.reward = reward;

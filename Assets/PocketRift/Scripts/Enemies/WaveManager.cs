@@ -25,8 +25,8 @@ public class WaveManager : MonoBehaviour
     public int totalWaves = 15;
     // секунд между мобами в волне
     public float spawnInterval = 0.8f;
-    // на сколько растёт здоровье мобов с каждой волной (0.1 = +10%)
-    public float healthGrowth = 0.1f;
+    // на сколько растёт здоровье мобов с каждой волной (0.3 = +30%)
+    public float healthGrowth = 0.3f;
 
     public int lives;
     public int currentWave;
