@@ -54,7 +54,7 @@ public class GoldWell : MonoBehaviour
 
     void Update()
     {
-        if (stored >= capacity)
+        if (WaveManager.Paused || stored >= capacity)
         {
             return;
         }

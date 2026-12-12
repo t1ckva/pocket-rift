@@ -90,7 +90,7 @@ public static class PocketRiftBalanceTest
         if (waves.gameOver || time > 600f)
         {
             Debug.Log("Баланс: ИТОГ - победа " + waves.won + ", волна " + waves.currentWave + ", жизней " + waves.lives + ", время игры " + (int)(time * GameSpeed) + " с");
-            Finish();
+            Finish(waves.won);
             return;
         }
 
@@ -119,7 +119,6 @@ public static class PocketRiftBalanceTest
         Transform eye = placer.viewer;
         Vector3 point = eye.position + eye.forward * 1.1f + Vector3.down * 0.6f;
         placer.board.Place(point, false, eye);
-        Call(placer, "SetBoardVisible", true);
         Call(placer, "Confirm");
     }
 
@@ -211,7 +210,7 @@ public static class PocketRiftBalanceTest
         return text;
     }
 
-    static void Finish()
+    static void Finish(bool won)
     {
         SessionState.SetBool(RunningKey, false);
         EditorApplication.update -= Tick;
@@ -220,7 +219,7 @@ public static class PocketRiftBalanceTest
 
         if (Application.isBatchMode)
         {
-            EditorApplication.Exit(0);
+            EditorApplication.Exit(won ? 0 : 1);
         }
     }
 }

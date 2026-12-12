@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using Meta.XR.MRUtilityKit;
+using TMPro;
 using UnityEngine;
 
 // Установка доски на стол или пол правым контроллером.
@@ -19,71 +21,138 @@ public class MRBoardPlacer : MonoBehaviour
     public Color invalidColor = new Color(1f, 0.35f, 0.3f);
 
     public bool IsPlacing;
+    public event System.Action FirstPlacementConfirmed;
 
+    static readonly LabelFilter placementSurfaces = new LabelFilter(
+        MRUKAnchor.SceneLabels.FLOOR | MRUKAnchor.SceneLabels.TABLE);
     float extraRotation;
     float extraScale = 1f;
-    Renderer[] boardRenderers;
-    Collider[] boardColliders;
+    readonly List<Renderer> boardRenderers = new();
+    readonly List<Collider> boardColliders = new();
     Camera viewerCamera;
+    TextMeshPro status;
+    bool hasPlaced;
+    Vector3 savedPosition;
+    Quaternion savedRotation;
+    Vector3 savedScale;
+    float savedExtraRotation;
+    float savedExtraScale;
 
     void Awake()
     {
-        boardRenderers = board.GetComponentsInChildren<Renderer>(true);
-        boardColliders = board.GetComponentsInChildren<Collider>(true);
         viewerCamera = viewer.GetComponent<Camera>();
     }
 
     void Start()
     {
+        status = UIHelpers.MakeText(viewer, "", 0.027f, new Vector3(0f, -0.22f, 0.85f), Color.white);
+        status.outlineColor = Color.black;
+        status.outlineWidth = 0.2f;
         BeginPlacement();
     }
 
     public void BeginPlacement()
     {
+        if (IsPlacing) return;
+
+        Transform map = board.transform;
+        savedPosition = map.position;
+        savedRotation = map.rotation;
+        savedScale = map.localScale;
+        savedExtraRotation = extraRotation;
+        savedExtraScale = extraScale;
+
+        // Переставляем всю доску, включая уже построенные башни и мобов.
+        boardRenderers.Clear();
+        foreach (Renderer renderer in board.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!renderer.forceRenderingOff) boardRenderers.Add(renderer);
+        }
+        boardColliders.Clear();
+        foreach (Collider collider in board.GetComponentsInChildren<Collider>(true))
+        {
+            if (collider.enabled) boardColliders.Add(collider);
+        }
         IsPlacing = true;
         SetBoardVisible(false);
         SetBoardColliders(false);
-        line.enabled = true;
+        line.enabled = false;
+        reticle.gameObject.SetActive(false);
     }
 
     void Confirm()
     {
+        FinishPlacement();
+        if (PointerInput.IsTracked(PointerInput.Hand))
+        {
+            StartCoroutine(PointerInput.Vibrate(PointerInput.Hand, 0.6f, 0.15f));
+        }
+    }
+
+    void FinishPlacement()
+    {
+        bool firstPlacement = !hasPlaced;
+        hasPlaced = true;
         IsPlacing = false;
+        SetBoardVisible(true);
         SetBoardColliders(true);
         line.enabled = false;
         reticle.gameObject.SetActive(false);
-        StartCoroutine(PointerInput.Vibrate(PointerInput.Hand, 0.6f, 0.15f));
+        ShowStatus("");
+        if (firstPlacement) FirstPlacementConfirmed?.Invoke();
+    }
+
+    void CancelPlacement()
+    {
+        board.transform.SetPositionAndRotation(savedPosition, savedRotation);
+        board.transform.localScale = savedScale;
+        extraRotation = savedExtraRotation;
+        extraScale = savedExtraScale;
+        FinishPlacement();
     }
 
     void Update()
     {
+        bool hasRay = PointerInput.TryGetRay(rayOrigin, viewerCamera, out Ray ray);
         if (!IsPlacing)
         {
+            ShowStatus(hasRay ? "" : "Wake the right controller");
             // B - переставить доску
-            if (OVRInput.GetDown(OVRInput.Button.Two, PointerInput.Hand))
+            if (hasRay && !PointerInput.UsingMouse() && OVRInput.GetDown(OVRInput.Button.Two, PointerInput.Hand))
             {
                 BeginPlacement();
             }
             return;
         }
 
-        Ray ray = PointerInput.GetRay(rayOrigin, viewerCamera);
-        Vector3 point;
-        bool isFloor;
-        bool found = FindSurface(ray, out point, out isFloor);
-
-        Vector3 end = ray.GetPoint(maxDistance);
-        if (found)
+        if (hasPlaced && PointerInput.CancelDown())
         {
-            end = point;
+            CancelPlacement();
+            return;
         }
-        DrawRay(ray.origin, end, found);
+        if (!hasRay)
+        {
+            line.enabled = false;
+            reticle.gameObject.SetActive(false);
+            SetBoardVisible(false);
+            ShowStatus("Wake the right controller");
+            return;
+        }
+
+        bool found = FindSurface(ray, out Vector3 point, out bool isFloor, out bool fallbackFloor);
+        DrawRay(ray.origin, found ? point : ray.GetPoint(maxDistance), found);
 
         if (!found)
         {
             SetBoardVisible(false);
+            ShowStatus("Aim at a scanned table or floor");
             return;
         }
+
+        string select = PointerInput.UsingMouse() ? "Left click" : "Trigger";
+        string cancel = PointerInput.UsingMouse() ? "Esc to cancel" : "Grip to cancel";
+        string hint = fallbackFloor ? select + " to place on floor level" : select + " to place the board";
+        ShowStatus(hasPlaced ? hint + "\n" + cancel : hint);
 
         // стик: влево-вправо поворот, вверх-вниз размер
         Vector2 stick = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, PointerInput.Hand);
@@ -109,10 +178,11 @@ public class MRBoardPlacer : MonoBehaviour
     }
 
     // ищем стол или пол из скана комнаты
-    bool FindSurface(Ray ray, out Vector3 point, out bool isFloor)
+    bool FindSurface(Ray ray, out Vector3 point, out bool isFloor, out bool fallbackFloor)
     {
         point = Vector3.zero;
         isFloor = false;
+        fallbackFloor = false;
 
         MRUKRoom room = null;
         if (MRUK.Instance != null && MRUK.Instance.IsInitialized)
@@ -124,23 +194,30 @@ public class MRBoardPlacer : MonoBehaviour
         {
             RaycastHit hit;
             MRUKAnchor anchor;
-            // подходят только горизонтальные поверхности
-            if (room.Raycast(ray, maxDistance, out hit, out anchor) && hit.normal.y > 0.8f)
+            if (room.Raycast(ray, maxDistance, placementSurfaces, out hit, out anchor) && hit.normal.y > 0.8f)
             {
                 point = hit.point;
-                isFloor = anchor != null && anchor.Label == MRUKAnchor.SceneLabels.FLOOR;
+                isFloor = (anchor.Label & MRUKAnchor.SceneLabels.FLOOR) != 0;
                 return true;
             }
             return false;
         }
 
-        // скана нет - ставим на пол (высота 0)
+        // Без скана высота 0 считается полом только при напольной системе координат.
+        OVRManager manager = OVRManager.instance;
+        if (!PointerInput.UsingMouse() && (manager == null || !OVRManager.isHmdPresent ||
+            manager.trackingOriginType != OVRManager.TrackingOrigin.FloorLevel))
+        {
+            return false;
+        }
+
         Plane floor = new Plane(Vector3.up, Vector3.zero);
         float distance;
         if (floor.Raycast(ray, out distance) && distance <= maxDistance)
         {
             point = ray.GetPoint(distance);
             isFloor = true;
+            fallbackFloor = true;
             return true;
         }
         return false;
@@ -169,7 +246,7 @@ public class MRBoardPlacer : MonoBehaviour
     {
         foreach (Renderer r in boardRenderers)
         {
-            r.enabled = visible;
+            if (r != null) r.forceRenderingOff = !visible;
         }
     }
 
@@ -177,7 +254,13 @@ public class MRBoardPlacer : MonoBehaviour
     {
         foreach (Collider c in boardColliders)
         {
-            c.enabled = enabled;
+            if (c != null) c.enabled = enabled;
         }
+    }
+
+    void ShowStatus(string message)
+    {
+        if (status.text != message) status.text = message;
+        status.enabled = message.Length > 0;
     }
 }

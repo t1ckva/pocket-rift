@@ -20,6 +20,7 @@ The board is placed on a real table or floor with the controller, enemies walk t
 ## Run
 
 - **Without a headset:** open `PocketRift_MR`, press Play. Desktop test mode: RMB + mouse look, WASD move, LMB place the board / collect gold, R re-place.
+- **Windows player without a headset:** run `PocketRift.exe -desktop` to open the test room. Press Esc to cancel moving a board that was already placed.
 - **Quest Link:** Meta Horizon Link app, then Play.
 - **APK:** menu **Pocket Rift > Build Quest APK** → `Builds/PocketRift.apk`.
 

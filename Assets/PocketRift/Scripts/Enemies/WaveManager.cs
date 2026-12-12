@@ -8,7 +8,8 @@ using UnityEngine.SceneManagement;
 public class WaveManager : MonoBehaviour
 {
     // пауза, пока доску переставляют (мобы и снаряды стоят)
-    public static bool Paused;
+    static WaveManager active;
+    public static bool Paused => active != null && (active.placer.IsPlacing || active.gameOver);
 
     [Header("Ссылки")]
     public MapPlacement board;
@@ -42,6 +43,18 @@ public class WaveManager : MonoBehaviour
     TextMeshPro bigText;
     KingTower kingTower;
 
+    void OnEnable()
+    {
+        active = this;
+        placer.FirstPlacementConfirmed += CreateKingTower;
+    }
+
+    void OnDisable()
+    {
+        placer.FirstPlacementConfirmed -= CreateKingTower;
+        if (active == this) active = null;
+    }
+
     void Start()
     {
         lives = startLives;
@@ -49,7 +62,6 @@ public class WaveManager : MonoBehaviour
         Enemy.All.Clear();
         Effects.board = board.transform;
         Effects.material = enemyMaterial;
-        CreateKingTower();
 
         bigText = UIHelpers.MakeText(transform, "", 0.08f, Vector3.zero, Color.white);
         bigText.gameObject.SetActive(false);
@@ -57,10 +69,8 @@ public class WaveManager : MonoBehaviour
 
     void Update()
     {
-        Paused = placer.IsPlacing || gameOver;
-
         // волна закончилась: все вышли и никого не осталось
-        if (waveRunning && !spawning && Enemy.All.Count == 0 && !gameOver)
+        if (!Paused && waveRunning && !spawning && Enemy.All.Count == 0)
         {
             waveRunning = false;
             GoldBank.Add(20 + 5 * currentWave);
@@ -75,16 +85,17 @@ public class WaveManager : MonoBehaviour
         if (bigText.gameObject.activeSelf)
         {
             bigText.transform.position = board.transform.position + Vector3.up * 0.35f;
-            UIHelpers.FaceViewer(bigText.transform, Camera.main.transform);
+            UIHelpers.FaceViewer(bigText.transform, placer.viewer);
         }
     }
 
     // кнопка "следующая волна" (после конца игры - начать заново)
     public void OnWaveButton()
     {
+        if (placer.IsPlacing) return;
+
         if (gameOver)
         {
-            Paused = false;
             SceneManager.LoadScene(SceneManager.GetActiveScene().name);
             return;
         }
@@ -106,6 +117,7 @@ public class WaveManager : MonoBehaviour
 
         foreach (int index in list)
         {
+            while (Paused) yield return null;
             Spawn(enemies[index], healthMultiplier);
 
             // ждём интервал, пауза его не тратит
@@ -289,9 +301,8 @@ public class WaveManager : MonoBehaviour
             kingTower = model.GetComponent<KingTower>();
 
             // под башней строить нельзя
-            if (grid != null)
+            if (grid != null && grid.EnsureReady())
             {
-                grid.EnsureReady();
                 grid.BlockArea(center, 1.2f);
             }
             return;
@@ -304,5 +315,6 @@ public class WaveManager : MonoBehaviour
         // каменная башня с синей крышей
         CreatePart(tower, PrimitiveType.Cylinder, new Vector3(0f, 1.1f, 0f), new Vector3(1.6f, 1.1f, 1.6f), new Color(0.8f, 0.78f, 0.72f));
         CreatePart(tower, PrimitiveType.Cylinder, new Vector3(0f, 2.35f, 0f), new Vector3(1.9f, 0.15f, 1.9f), new Color(0.25f, 0.45f, 0.9f));
+        if (grid != null && grid.EnsureReady()) grid.BlockArea(end, 1.2f);
     }
 }

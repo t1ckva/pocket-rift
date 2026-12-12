@@ -17,6 +17,9 @@ public static class PocketRiftSmokeTest
     static int step;
     static int errors;
     static float savedProgress;
+    static Vector3 savedBoardPosition;
+    static Quaternion savedBoardRotation;
+    static Vector3 savedBoardScale;
     static int goldBeforeFight;
 
     // после входа в Play Unity перезагружает скрипты - продолжаем тест
@@ -33,6 +36,7 @@ public static class PocketRiftSmokeTest
     public static void Run()
     {
         EditorSceneManager.OpenScene("Assets/Scenes/PocketRift_MR.unity");
+        errors = 0;
         SessionState.SetBool(RunningKey, true);
         SessionState.SetFloat(StartKey, 0f);
         EditorApplication.update += Tick;
@@ -44,7 +48,9 @@ public static class PocketRiftSmokeTest
     static void OnLog(string message, string stackTrace, LogType type)
     {
         if (type != LogType.Error && type != LogType.Exception) return;
-        if (message.Contains("XR") || message.Contains("OVR") || message.Contains("Oculus")) return;
+        if (stackTrace.Contains("UnityEditor.Search.SearchInit.IndexationOnStartup")) return;
+        if (!UnityEngine.XR.XRSettings.isDeviceActive &&
+            (message.Contains("XR") || message.Contains("OVR") || message.Contains("Oculus"))) return;
 
         errors++;
         Debug.Log("Тест: ошибка - " + message);
@@ -83,7 +89,13 @@ public static class PocketRiftSmokeTest
         if (step == 13 && time > 27f) { CheckWaves(); step++; }
         if (step == 14 && time > 28f) { WinTest(); step++; }
         if (step == 15 && time > 29f) { LoseTest(); step++; }
-        if (step == 16 && time > 30f) { Finish(); step++; }
+        if (step == 16 && time > 30f) { RestartGame(); step++; }
+        if (step == 17 && time > 31f) { CheckRestart(); Finish(); step++; }
+    }
+
+    static void Check(bool condition, string message)
+    {
+        if (!condition) Debug.LogError("Тест: " + message);
     }
 
     // вызов закрытого метода (как будто игрок нажал кнопку)
@@ -106,8 +118,9 @@ public static class PocketRiftSmokeTest
         // доска на "столе" перед камерой
         Vector3 point = eye.position + eye.forward * 1.1f + Vector3.down * 0.6f;
         placer.board.Place(point, false, eye);
-        Call(placer, "SetBoardVisible", true);
         Call(placer, "Confirm");
+        Check(!placer.IsPlacing && placer.board.GetComponent<BuildGrid>().ready, "доска и сетка должны быть готовы");
+        Check(placer.board.GetComponentInChildren<KingTower>() != null, "после установки нет королевской башни");
         Debug.Log("Тест: доска поставлена");
     }
 
@@ -147,6 +160,7 @@ public static class PocketRiftSmokeTest
         Call(build, "TryBuild");
 
         int count = Object.FindObjectsByType<PlacedTower>(FindObjectsSortMode.None).Length;
+        Check(count == 2 && GoldBank.Gold == 20, "неверное количество башен или золота");
         Debug.Log("Тест: построено " + count + ", золото " + GoldBank.Gold + " (ожидается 2 и 20)");
     }
 
@@ -238,17 +252,31 @@ public static class PocketRiftSmokeTest
     {
         MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
         savedProgress = FirstGroundEnemy().progress;
+        Transform map = placer.board.transform;
+        savedBoardPosition = map.position;
+        savedBoardRotation = map.rotation;
+        savedBoardScale = map.localScale;
         placer.BeginPlacement();
+        Check(!FindTower("CannonTower").GetComponent<Collider>().enabled, "коллайдер построенной башни остался включён");
+        Check(FindTower("CannonTower").GetComponentInChildren<Renderer>().forceRenderingOff, "построенная башня осталась видимой");
     }
 
     static void PauseCheck()
     {
         float moved = FirstGroundEnemy().progress - savedProgress;
+        Check(Mathf.Approximately(moved, 0f), "противник двигался во время перестановки");
         Debug.Log("Тест: пока доска поднята, моб прошёл " + moved.ToString("F2") + " (ожидается 0)");
 
         MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
-        Call(placer, "SetBoardVisible", true);
-        Call(placer, "Confirm");
+        Transform map = placer.board.transform;
+        map.position += Vector3.right;
+        map.Rotate(0f, 90f, 0f);
+        map.localScale *= 2f;
+        Call(placer, "CancelPlacement");
+        Check(!placer.IsPlacing && map.position == savedBoardPosition && map.rotation == savedBoardRotation &&
+            map.localScale == savedBoardScale, "отмена не восстановила положение доски");
+        Check(FindTower("CannonTower").GetComponent<Collider>().enabled, "после отмены коллайдер не восстановился");
+        Check(!FindTower("CannonTower").GetComponentInChildren<Renderer>().forceRenderingOff, "после отмены башня не видна");
     }
 
     static Enemy SpawnTestEnemy(int index)
@@ -503,6 +531,21 @@ public static class PocketRiftSmokeTest
         RenderTexture.active = null;
         Object.Destroy(cam.gameObject);
         Debug.Log("Тест: скриншот " + fileName);
+    }
+
+    static void RestartGame()
+    {
+        Object.FindFirstObjectByType<WaveManager>().OnWaveButton();
+    }
+
+    static void CheckRestart()
+    {
+        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        BuildManager build = Object.FindFirstObjectByType<BuildManager>();
+        Check(waves.placer.IsPlacing && !waves.gameOver && waves.currentWave == 0 &&
+            waves.lives == waves.startLives && GoldBank.Gold == build.startGold &&
+            Enemy.All.Count == 0 && Object.FindFirstObjectByType<PlacedTower>() == null,
+            "после перезапуска сохранилось состояние старой партии");
     }
 
     static void Finish()

@@ -103,11 +103,14 @@ public class BuildManager : MonoBehaviour
     void Update()
     {
         // пока доску ставят - строить нельзя
-        if (placer.IsPlacing || !grid.EnsureReady())
+        if (placer.IsPlacing || !grid.EnsureReady() ||
+            !PointerInput.TryGetRay(rayOrigin, viewerCamera, out Ray ray))
         {
             hand.gameObject.SetActive(false);
             handReveal = 0f;
             CancelAll();
+            if (hovered != null) hovered.SetHover(false);
+            hovered = null;
             pointer.enabled = false;
             return;
         }
@@ -122,7 +125,6 @@ public class BuildManager : MonoBehaviour
             Deselect();
         }
 
-        Ray ray = PointerInput.GetRay(rayOrigin, viewerCamera);
         RaycastHit hit;
         Collider hitCollider = null;
         Vector3 rayEnd = ray.GetPoint(3f);
@@ -156,6 +158,8 @@ public class BuildManager : MonoBehaviour
             {
                 // луч на карте или кнопке - призрак прячем
                 ghost.SetActive(false);
+                ghostValid = false;
+                ring.gameObject.SetActive(false);
             }
         }
 
@@ -313,7 +317,7 @@ public class BuildManager : MonoBehaviour
 
     void TryBuild()
     {
-        if (dragIndex < 0 || !ghostValid)
+        if (dragIndex < 0 || !ghostValid || !grid.CanBuild(ghostCell))
         {
             Vibrate(false);
             return;
@@ -524,7 +528,7 @@ public class BuildManager : MonoBehaviour
     {
         Transform parent = leftHand;
         Vector3 offset = handOffset;
-        if (PointerInput.UsingMouse())
+        if (!HasLeftHand())
         {
             parent = viewerCamera.transform;
             offset = desktopOffset;
@@ -537,10 +541,16 @@ public class BuildManager : MonoBehaviour
         }
     }
 
+    bool HasLeftHand()
+    {
+        return !PointerInput.UsingMouse() && leftHand != null &&
+            PointerInput.IsTracked(OVRInput.Controller.LTouch);
+    }
+
     // карты появляются, когда левый контроллер повёрнут к лицу и игрок смотрит на него
     void UpdateHandReveal()
     {
-        bool inHeadset = !PointerInput.UsingMouse();
+        bool inHeadset = HasLeftHand();
         bool show = true;
         float handAngle = 0f;
         float lookAngle = 0f;

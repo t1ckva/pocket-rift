@@ -6,46 +6,64 @@ using UnityEngine.InputSystem;
 public static class PointerInput
 {
     public static OVRInput.Controller Hand = OVRInput.Controller.RTouch;
+    static int selectFrame = -1;
 
-    // нет контроллера - значит тест на ПК мышью
     public static bool UsingMouse()
     {
-        return !OVRInput.IsControllerConnected(Hand);
+        return DesktopTestMode.IsActive;
     }
 
-    public static Ray GetRay(Transform rayOrigin, Camera cam)
+    public static bool IsTracked(OVRInput.Controller hand)
     {
-        if (!UsingMouse() && rayOrigin != null)
-        {
-            return new Ray(rayOrigin.position, rayOrigin.forward);
-        }
-
-        Vector2 mouse = Vector2.zero;
-        if (Mouse.current != null)
-        {
-            mouse = Mouse.current.position.ReadValue();
-        }
-        return cam.ScreenPointToRay(mouse);
+        return OVRInput.IsControllerConnected(hand) &&
+            OVRInput.GetControllerPositionTracked(hand) &&
+            OVRInput.GetControllerOrientationTracked(hand);
     }
 
-    // курок или левая кнопка мыши
-    public static bool SelectDown()
+    public static bool TryGetRay(Transform rayOrigin, Camera cam, out Ray ray)
     {
-        if (OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, Hand))
+        if (UsingMouse() && Mouse.current != null && cam != null)
         {
+            ray = cam.ScreenPointToRay(Mouse.current.position.ReadValue());
             return true;
         }
-        return Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+        if (!UsingMouse() && rayOrigin != null && IsTracked(Hand))
+        {
+            ray = new Ray(rayOrigin.position, rayOrigin.forward);
+            return true;
+        }
+        ray = default;
+        return false;
+    }
+
+    // Одно нажатие не может одновременно поставить доску и нажать кнопку игры.
+    public static bool SelectDown()
+    {
+        if (selectFrame == Time.frameCount)
+        {
+            return false;
+        }
+        bool pressed;
+        if (UsingMouse())
+        {
+            pressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+        }
+        else
+        {
+            pressed = IsTracked(Hand) && OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, Hand);
+        }
+        if (pressed) selectFrame = Time.frameCount;
+        return pressed;
     }
 
     // грип или Esc
     public static bool CancelDown()
     {
-        if (OVRInput.GetDown(OVRInput.Button.PrimaryHandTrigger, Hand))
+        if (UsingMouse())
         {
-            return true;
+            return Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
         }
-        return Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+        return IsTracked(Hand) && OVRInput.GetDown(OVRInput.Button.PrimaryHandTrigger, Hand);
     }
 
     // вибрация контроллера

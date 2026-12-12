@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.XR;
 
 // Тест MR-сцены на ПК без очков.
-// Включается сам, если очки не подключены: тестовая комната, камера летает (ПКМ + WASD).
+// В редакторе без очков или при запуске Windows-сборки с -desktop.
 public class DesktopTestMode : MonoBehaviour
 {
     public Transform rig;
@@ -17,7 +17,16 @@ public class DesktopTestMode : MonoBehaviour
     public float moveSpeed = 1.5f;
     public float lookSensitivity = 0.15f;
 
-    bool active;
+    public static bool IsActive { get; private set; }
+
+    public static bool ShouldUseDesktop()
+    {
+        return !XRSettings.isDeviceActive && (Application.isEditor ||
+            Application.platform == RuntimePlatform.WindowsPlayer &&
+            System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-desktop"));
+    }
+
+    MRUK roomSource;
     float yaw;
     float pitch = 25f;
 
@@ -26,14 +35,14 @@ public class DesktopTestMode : MonoBehaviour
         // ждём кадр, чтобы XR успел запуститься
         yield return null;
 
-        if (XRSettings.isDeviceActive)
+        if (!ShouldUseDesktop())
         {
             // очки подключены - режим теста не нужен
             enabled = false;
             yield break;
         }
 
-        active = true;
+        IsActive = true;
         eyeCamera.clearFlags = CameraClearFlags.SolidColor;
         eyeCamera.backgroundColor = background;
 
@@ -43,13 +52,25 @@ public class DesktopTestMode : MonoBehaviour
             controller.gameObject.SetActive(false);
         }
 
-        if (MRUK.Instance != null)
-        {
-            MRUK.Instance.RegisterSceneLoadedCallback(OnRoomLoaded);
-        }
-
         rig.position = new Vector3(0f, eyeHeight, 0f);
         rig.rotation = Quaternion.Euler(pitch, yaw, 0f);
+
+        roomSource = MRUK.Instance;
+        if (roomSource != null)
+        {
+            roomSource.RegisterSceneLoadedCallback(OnRoomLoaded);
+        }
+
+    }
+
+    void OnDisable()
+    {
+        if (roomSource != null)
+        {
+            roomSource.SceneLoadedEvent.RemoveListener(OnRoomLoaded);
+            roomSource = null;
+        }
+        IsActive = false;
     }
 
     // комната загрузилась - показываем её и встаём в центр
@@ -72,7 +93,7 @@ public class DesktopTestMode : MonoBehaviour
 
     void Update()
     {
-        if (!active || Keyboard.current == null || Mouse.current == null)
+        if (!IsActive || Keyboard.current == null || Mouse.current == null)
         {
             return;
         }
@@ -116,7 +137,7 @@ public class DesktopTestMode : MonoBehaviour
 
     void OnGUI()
     {
-        if (!active)
+        if (!IsActive)
         {
             return;
         }
