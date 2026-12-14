@@ -77,7 +77,7 @@ public static class PocketRiftBalanceTest
             return;
         }
 
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
         if (!started)
         {
             PlaceBoard();
@@ -115,7 +115,7 @@ public static class PocketRiftBalanceTest
 
     static void PlaceBoard()
     {
-        MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
+        MRBoardPlacer placer = Object.FindAnyObjectByType<MRBoardPlacer>();
         Transform eye = placer.viewer;
         Vector3 point = eye.position + eye.forward * 1.1f + Vector3.down * 0.6f;
         placer.board.Place(point, false, eye);
@@ -125,7 +125,7 @@ public static class PocketRiftBalanceTest
     // тратим золото: сначала башни по плану, потом улучшения самых слабых
     static void Shop(WaveManager waves)
     {
-        BuildManager build = Object.FindFirstObjectByType<BuildManager>();
+        BuildManager build = Object.FindAnyObjectByType<BuildManager>();
 
         while (planIndex < planCards.Length)
         {
@@ -153,7 +153,7 @@ public static class PocketRiftBalanceTest
         {
             bought = false;
             PlacedTower weakest = null;
-            foreach (PlacedTower tower in Object.FindObjectsByType<PlacedTower>(FindObjectsSortMode.None))
+            foreach (PlacedTower tower in Object.FindObjectsByType<PlacedTower>())
             {
                 if (tower.IsMaxLevel()) continue;
                 if (weakest == null || tower.Level() < weakest.Level()) weakest = tower;
@@ -203,7 +203,7 @@ public static class PocketRiftBalanceTest
     static string TowersText()
     {
         string text = "";
-        foreach (PlacedTower tower in Object.FindObjectsByType<PlacedTower>(FindObjectsSortMode.None))
+        foreach (PlacedTower tower in Object.FindObjectsByType<PlacedTower>())
         {
             text += tower.def.label + (tower.Level() + 1) + " ";
         }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using Meta.XR.MRUtilityKit;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -112,16 +113,114 @@ public static class PocketRiftSmokeTest
 
     static void PlaceBoard()
     {
-        MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
+        MRBoardPlacer placer = Object.FindAnyObjectByType<MRBoardPlacer>();
         Transform eye = placer.viewer;
 
-        // доска на "столе" перед камерой
+        CheckManualTable(placer);
+
+        // Направляем луч на стол в загруженной тестовой комнате.
+        MRUKRoom room = MRRoomSource.GetLoadedRoom();
+        if (room != null)
+        {
+            CheckSurface(placer, room.FloorAnchors.Count > 0 ? room.FloorAnchors[0] : null, 0.05f, "пол");
+            MRUKAnchor bed = room.Anchors.Find(anchor => (anchor.Label & MRUKAnchor.SceneLabels.BED) != 0);
+            CheckSurface(placer, bed, 1f, "кровать");
+        }
+        MRUKAnchor table = room?.Anchors.Find(anchor => (anchor.Label & MRUKAnchor.SceneLabels.TABLE) != 0);
+        Check(table != null, "в тестовой комнате должен быть стол");
         Vector3 point = eye.position + eye.forward * 1.1f + Vector3.down * 0.6f;
+        if (table != null)
+        {
+            Ray ray = new Ray(table.GetAnchorCenter() + Vector3.up, Vector3.down);
+            object[] args = { ray, default(RaycastHit), null };
+            bool found = (bool)Call(placer, "FindSurface", args);
+            bool hitTable = found && (MRUKAnchor)args[2] == table;
+            Check(hitTable, "луч должен попасть в столешницу тестовой комнаты");
+            if (hitTable)
+            {
+                RaycastHit middle = (RaycastHit)args[1];
+                Check((bool)Call(placer, "PreviewBoard", middle, table), "карта должна помещаться в центре стола");
+                float middleScale = placer.board.transform.localScale.x;
+                Vector3 side = Vector3.ProjectOnPlane(table.transform.right, Vector3.up).normalized;
+                float offset = table.VolumeBounds.Value.extents.x * 0.8f;
+                args[0] = new Ray(ray.origin + side * offset, Vector3.down);
+                bool hitEdge = (bool)Call(placer, "FindSurface", args) && (MRUKAnchor)args[2] == table;
+                Check(hitEdge, "луч должен попадать и ближе к краю стола");
+                if (hitEdge)
+                {
+                    RaycastHit edge = (RaycastHit)args[1];
+                    Check((bool)Call(placer, "PreviewBoard", edge, table), "карта должна помещаться у края");
+                    Check(placer.board.transform.position == edge.point, "карта должна следовать за лучом");
+                    Check(placer.board.transform.localScale.x < middleScale, "у края стола карта должна уменьшаться");
+                }
+
+                point = middle.point;
+            }
+        }
+
         placer.board.Place(point, false, eye);
         Call(placer, "Confirm");
         Check(!placer.IsPlacing && placer.board.GetComponent<BuildGrid>().ready, "доска и сетка должны быть готовы");
         Check(placer.board.GetComponentInChildren<KingTower>() != null, "после установки нет королевской башни");
         Debug.Log("Тест: доска поставлена");
+    }
+
+    static void CheckManualTable(MRBoardPlacer placer)
+    {
+        Vector3 corner = new Vector3(1f, 0.8f, 2f);
+        Quaternion tilt = Quaternion.Euler(6f, 35f, 0f);
+        Vector3 right = tilt * Vector3.right * 1.2f;
+        Vector3 forward = tilt * Vector3.forward * 0.8f;
+        Vector3 normal = tilt * Vector3.up;
+        Check(!(bool)Call(placer, "TrySetManualTable", corner + right, corner, corner + right * 0.5f),
+            "нельзя размечать стол тремя точками на одной линии");
+        bool marked = (bool)Call(placer, "TrySetManualTable", corner + right, corner, corner + forward);
+        Check(marked, "три соседних угла должны размечать стол");
+        if (!marked) return;
+
+        try
+        {
+            Vector3 center = corner + (right + forward) * 0.5f;
+            object[] args = { new Ray(center + normal, -normal), default(RaycastHit), null };
+            bool hitCenter = (bool)Call(placer, "FindSurface", args);
+            Check(hitCenter && args[2] == null, "луч должен попадать в центр ручной разметки");
+            if (!hitCenter) return;
+
+            var centerHit = (RaycastHit)args[1];
+            Check((bool)Call(placer, "PreviewBoard", centerHit, null), "карта должна помещаться на размеченном столе");
+            Check(Vector3.Dot(placer.board.transform.up, normal) > 0.999f, "карта должна лежать в плоскости стола");
+            float centerScale = placer.board.transform.localScale.x;
+
+            args[0] = new Ray(center + right * 0.4f + normal, -normal);
+            bool hitEdge = (bool)Call(placer, "FindSurface", args);
+            Check(hitEdge, "луч должен попадать в разметку рядом с краем");
+            if (hitEdge)
+            {
+                var edgeHit = (RaycastHit)args[1];
+                Check((bool)Call(placer, "PreviewBoard", edgeHit, null), "карта должна помещаться у края разметки");
+                Check(placer.board.transform.position == edgeHit.point && placer.board.transform.localScale.x < centerScale,
+                    "карта должна следовать за лучом и уменьшаться у края разметки");
+            }
+
+            args[0] = new Ray(center + right + normal, -normal);
+            Check(!(bool)Call(placer, "FindSurface", args), "за границей размеченного стола карты быть не должно");
+        }
+        finally
+        {
+            SetField(placer, "manualTable", null);
+        }
+    }
+
+    static void CheckSurface(MRBoardPlacer placer, MRUKAnchor surface, float rayHeight, string name)
+    {
+        Check(surface != null, "нет поверхности тестовой комнаты: " + name);
+        if (surface == null) return;
+
+        Ray ray = new Ray(surface.GetAnchorCenter() + Vector3.up * rayHeight, Vector3.down);
+        object[] args = { ray, default(RaycastHit), null };
+        bool found = (bool)Call(placer, "FindSurface", args) && (MRUKAnchor)args[2] == surface;
+        Check(found, "луч должен попадать на поверхность: " + name);
+        if (found) Check((bool)Call(placer, "PreviewBoard", args[1], surface), "карта должна помещаться: " + name);
     }
 
     static Vector2Int FindFreeCell(BuildGrid grid, int skip)
@@ -145,8 +244,19 @@ public static class PocketRiftSmokeTest
 
     static void BuildTowers()
     {
-        BuildManager build = Object.FindFirstObjectByType<BuildManager>();
+        BuildManager build = Object.FindAnyObjectByType<BuildManager>();
         build.grid.EnsureReady();
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        Transform hand = (Transform)typeof(BuildManager).GetField("hand", fields).GetValue(build);
+        foreach (BuildCard card in hand.GetComponentsInChildren<BuildCard>(true))
+        {
+            Check(card.background.sharedMaterial.shader.name == "Pocket Rift/Glossy Enamel",
+                "глянцевый материал карточки не загружен");
+        }
+        WorldButton wave = (WorldButton)typeof(BuildManager).GetField("waveButton", fields).GetValue(build);
+        Check(wave.background.sharedMaterial.shader.name == "Pocket Rift/Glossy Enamel",
+            "глянцевый материал кнопки волны не загружен");
+        CaptureHand(build, hand);
 
         // карта 2 - пушка, карта 3 - колодец
         Call(build, "BeginDrag", 2);
@@ -159,14 +269,37 @@ public static class PocketRiftSmokeTest
         SetField(build, "ghostValid", true);
         Call(build, "TryBuild");
 
-        int count = Object.FindObjectsByType<PlacedTower>(FindObjectsSortMode.None).Length;
+        int count = Object.FindObjectsByType<PlacedTower>().Length;
         Check(count == 2 && GoldBank.Gold == 20, "неверное количество башен или золота");
         Debug.Log("Тест: построено " + count + ", золото " + GoldBank.Gold + " (ожидается 2 и 20)");
     }
 
+    static void CaptureHand(BuildManager build, Transform hand)
+    {
+        Transform eye = build.placer.viewer;
+        Vector3 position = hand.position;
+        Quaternion rotation = hand.rotation;
+        Vector3 scale = hand.localScale;
+        bool visible = hand.gameObject.activeSelf;
+        try
+        {
+            Call(build, "UpdateCards");
+            hand.gameObject.SetActive(true);
+            hand.localScale = Vector3.one;
+            hand.SetPositionAndRotation(eye.position + eye.forward * 0.40f, eye.rotation);
+            TakeScreenshot(hand, "Docs/Screenshots/SmokeTest_GlossyCards.png", -hand.forward * 0.30f);
+        }
+        finally
+        {
+            hand.SetPositionAndRotation(position, rotation);
+            hand.localScale = scale;
+            hand.gameObject.SetActive(visible);
+        }
+    }
+
     static PlacedTower FindTower(string id)
     {
-        foreach (PlacedTower tower in Object.FindObjectsByType<PlacedTower>(FindObjectsSortMode.None))
+        foreach (PlacedTower tower in Object.FindObjectsByType<PlacedTower>())
         {
             if (tower.def.id == id) return tower;
         }
@@ -175,7 +308,7 @@ public static class PocketRiftSmokeTest
 
     static void UpgradeAndSell()
     {
-        BuildManager build = Object.FindFirstObjectByType<BuildManager>();
+        BuildManager build = Object.FindAnyObjectByType<BuildManager>();
         PlacedTower cannon = FindTower("CannonTower");
 
         // без золота улучшение не должно пройти
@@ -198,7 +331,7 @@ public static class PocketRiftSmokeTest
 
     static void StartWave()
     {
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
         // пушка пока не стреляет, чтобы проверить ходьбу; включим перед боем
         FindTower("CannonTower").GetComponent<TowerAttack>().enabled = false;
         waves.OnWaveButton();
@@ -246,11 +379,83 @@ public static class PocketRiftSmokeTest
         TakeScreenshot(ground.transform, "Docs/Screenshots/SmokeTest_Mobs.png", new Vector3(0.25f, 0.3f, -0.35f));
         TakeCloseUp(ground.transform, "Docs/Screenshots/SmokeTest_Mob_Close.png", 2.2f, 0.5f);
         TakeCloseUp(dragon.transform, "Docs/Screenshots/SmokeTest_Dragon_Close.png", 2.5f, 0f);
+        CheckCastleApproach(ground.def);
+        CheckGroundModels();
+    }
+
+    static void CheckGroundModels()
+    {
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
+        foreach (EnemyDef definition in waves.enemies)
+        {
+            if (definition.flying) continue;
+            Call(waves, "Spawn", definition, 1f);
+            Enemy sample = Enemy.All[Enemy.All.Count - 1];
+            string modelPath = "Assets/PocketRift/Models/Enemies/" + definition.id + ".fbx";
+            var importer = AssetImporter.GetAtPath(modelPath) as ModelImporter;
+            bool originalNormals = definition.id == "Skeleton";
+            bool correctNormals = importer != null && (originalNormals
+                ? importer.importNormals == ModelImporterNormals.Import
+                : importer.importNormals == ModelImporterNormals.Calculate &&
+                    importer.normalSmoothingSource == ModelImporterNormalSmoothingSource.FromAngle);
+            Check(correctNormals, "неверные настройки нормалей: " + definition.id);
+            Transform model = sample.transform.GetChild(0);
+            MeshFilter mesh = model.GetComponentInChildren<MeshFilter>();
+            Check(mesh != null && AssetDatabase.GetAssetPath(mesh.sharedMesh) == modelPath &&
+                sample.GetComponent<EnemyAnimator>() != null, "не загружена прежняя модель: " + definition.id);
+            if (mesh != null)
+            {
+                model.localScale = Vector3.one;
+                int showcase = Mathf.Min(12, waves.path.Count() - 2);
+                sample.transform.localPosition = waves.path.GetMapPoint(showcase);
+                Vector3 heading = waves.path.GetMapPoint(showcase + 1) - sample.transform.localPosition;
+                heading.y = 0f;
+                if (heading.sqrMagnitude > 0.0001f) sample.transform.localRotation = Quaternion.LookRotation(heading);
+                TakeCloseUp(sample.transform, "Docs/Screenshots/SmokeTest_SmoothFBX_" + definition.id + ".png",
+                    definition.size * 3.8f, definition.size);
+            }
+            sample.Remove();
+        }
+    }
+
+    static void CheckCastleApproach(EnemyDef definition)
+    {
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
+        int livesBefore = waves.lives;
+        Call(waves, "Spawn", definition, 1f);
+        Enemy probe = Enemy.All[Enemy.All.Count - 1];
+        BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        Vector3 arrival = (Vector3)typeof(Enemy).GetField("arrivalPoint", fields).GetValue(probe);
+        int last = (int)typeof(Enemy).GetField("lastPoint", fields).GetValue(probe);
+        int end = waves.path.Count() - 1;
+        Vector3 routeEnd = waves.path.GetMapPoint(end);
+        Vector3 heading = routeEnd - waves.path.GetMapPoint(end - 1);
+        heading.y = 0f;
+        Check(Vector3.Dot(routeEnd - arrival, heading.normalized) > waves.GateSetback,
+            "моб останавливается за порогом ворот");
+        SetField(probe, "nextPoint", last);
+        probe.transform.localPosition = arrival;
+        Call(probe, "Update");
+        Check(!probe.gameObject.activeSelf && !Enemy.All.Contains(probe), "дошедший моб остался активен");
+        Check(waves.lives == livesBefore - definition.lives, "попадание моба неверно списало жизни");
+        KingTower castle = waves.board.GetComponentInChildren<KingTower>();
+        Check((bool)typeof(KingTower).GetField("flashing", fields).GetValue(castle), "замок не краснеет при уроне");
+        Transform arch = waves.board.transform.Find("SpawnGate");
+        Check(arch != null && arch.Find("SealedStoneBody") != null && arch.Find("OpaquePortalSeal") != null,
+            "арка появления мобов не закрыта");
+        if (arch != null)
+        {
+            TakeCloseUp(arch, "Docs/Screenshots/SmokeTest_SealedGate.png", 5f, 1.15f);
+            Vector3 look = arch.position + arch.up * arch.lossyScale.y * 1.1f;
+            Vector3 rear = (-arch.forward * 4f + arch.up * 2f + arch.right * 2f) * arch.lossyScale.x;
+            TakeScreenshot(look, "Docs/Screenshots/SmokeTest_SealedGateRear.png", rear);
+        }
+        waves.lives = livesBefore;
     }
 
     static void PauseStart()
     {
-        MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
+        MRBoardPlacer placer = Object.FindAnyObjectByType<MRBoardPlacer>();
         savedProgress = FirstGroundEnemy().progress;
         Transform map = placer.board.transform;
         savedBoardPosition = map.position;
@@ -267,7 +472,7 @@ public static class PocketRiftSmokeTest
         Check(Mathf.Approximately(moved, 0f), "противник двигался во время перестановки");
         Debug.Log("Тест: пока доска поднята, моб прошёл " + moved.ToString("F2") + " (ожидается 0)");
 
-        MRBoardPlacer placer = Object.FindFirstObjectByType<MRBoardPlacer>();
+        MRBoardPlacer placer = Object.FindAnyObjectByType<MRBoardPlacer>();
         Transform map = placer.board.transform;
         map.position += Vector3.right;
         map.Rotate(0f, 90f, 0f);
@@ -281,7 +486,7 @@ public static class PocketRiftSmokeTest
 
     static Enemy SpawnTestEnemy(int index)
     {
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
         Call(waves, "Spawn", waves.enemies[index], 1f);
         return Enemy.All[Enemy.All.Count - 1];
     }
@@ -338,8 +543,8 @@ public static class PocketRiftSmokeTest
     // маг и лёд у дороги перед мобами
     static void BuildFightTowers()
     {
-        BuildManager build = Object.FindFirstObjectByType<BuildManager>();
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        BuildManager build = Object.FindAnyObjectByType<BuildManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
         GoldBank.Add(500);
         FindTower("CannonTower").GetComponent<TowerAttack>().enabled = true;
 
@@ -372,12 +577,12 @@ public static class PocketRiftSmokeTest
         SpawnTestEnemy(3);
 
         goldBeforeFight = GoldBank.Gold;
-        Debug.Log("Тест: маг и лёд построены у точки " + ahead + ", башен на доске " + Object.FindObjectsByType<PlacedTower>(FindObjectsSortMode.None).Length);
+        Debug.Log("Тест: маг и лёд построены у точки " + ahead + ", башен на доске " + Object.FindObjectsByType<PlacedTower>().Length);
     }
 
     static void CheckShooting()
     {
-        int projectiles = Object.FindObjectsByType<Projectile>(FindObjectsSortMode.None).Length;
+        int projectiles = Object.FindObjectsByType<Projectile>().Length;
         int hurt = 0;
         foreach (Enemy enemy in Enemy.All)
         {
@@ -386,7 +591,7 @@ public static class PocketRiftSmokeTest
 
         // кто во что целится
         string targets = "";
-        foreach (TowerAttack attack in Object.FindObjectsByType<TowerAttack>(FindObjectsSortMode.None))
+        foreach (TowerAttack attack in Object.FindObjectsByType<TowerAttack>())
         {
             PlacedTower placed = attack.GetComponent<PlacedTower>();
             if (placed == null) continue;
@@ -421,7 +626,7 @@ public static class PocketRiftSmokeTest
 
     static void CheckFight()
     {
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
         int slowed = 0;
         foreach (Enemy enemy in Enemy.All)
         {
@@ -438,7 +643,7 @@ public static class PocketRiftSmokeTest
         Debug.Log("Тест: по дракончику пушка " + cannonHits + ", маг " + mageHits + " (ожидается False, True)");
         dragon.Remove();
 
-        KingTower king = Object.FindFirstObjectByType<KingTower>();
+        KingTower king = Object.FindAnyObjectByType<KingTower>();
         Debug.Log("Тест: королевская башня есть " + (king != null));
         if (king != null)
         {
@@ -448,7 +653,7 @@ public static class PocketRiftSmokeTest
 
     static void CheckWaves()
     {
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
         string text = "";
         int[] checkWaves = { 1, 5, 10, 15 };
         foreach (int wave in checkWaves)
@@ -466,7 +671,7 @@ public static class PocketRiftSmokeTest
 
     static void WinTest()
     {
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
 
         // как будто прошли 15-ю волну: мобов нет, волна идёт
         waves.StopAllCoroutines();
@@ -484,7 +689,7 @@ public static class PocketRiftSmokeTest
 
     static void LoseTest()
     {
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
         waves.gameOver = false;
         waves.won = false;
         waves.lives = waves.startLives;
@@ -510,7 +715,7 @@ public static class PocketRiftSmokeTest
 
     static void TakeScreenshot(Vector3 target, string fileName, Vector3 offset)
     {
-        Camera mainCamera = Object.FindFirstObjectByType<MRBoardPlacer>().viewer.GetComponent<Camera>();
+        Camera mainCamera = Object.FindAnyObjectByType<MRBoardPlacer>().viewer.GetComponent<Camera>();
 
         Camera cam = new GameObject("TestCamera").AddComponent<Camera>();
         cam.CopyFrom(mainCamera);
@@ -535,16 +740,16 @@ public static class PocketRiftSmokeTest
 
     static void RestartGame()
     {
-        Object.FindFirstObjectByType<WaveManager>().OnWaveButton();
+        Object.FindAnyObjectByType<WaveManager>().OnWaveButton();
     }
 
     static void CheckRestart()
     {
-        WaveManager waves = Object.FindFirstObjectByType<WaveManager>();
-        BuildManager build = Object.FindFirstObjectByType<BuildManager>();
+        WaveManager waves = Object.FindAnyObjectByType<WaveManager>();
+        BuildManager build = Object.FindAnyObjectByType<BuildManager>();
         Check(waves.placer.IsPlacing && !waves.gameOver && waves.currentWave == 0 &&
             waves.lives == waves.startLives && GoldBank.Gold == build.startGold &&
-            Enemy.All.Count == 0 && Object.FindFirstObjectByType<PlacedTower>() == null,
+            Enemy.All.Count == 0 && Object.FindAnyObjectByType<PlacedTower>() == null,
             "после перезапуска сохранилось состояние старой партии");
     }
 

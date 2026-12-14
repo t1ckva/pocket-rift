@@ -37,7 +37,7 @@ public class WorldButton : MonoBehaviour
         {
             color = disabledColor;
         }
-        background.material.SetColor("_BaseColor", color);
+        background.sharedMaterial.SetColor("_BaseColor", color);
 
         // неактивная кнопка - текст бледнее
         if (interactable)

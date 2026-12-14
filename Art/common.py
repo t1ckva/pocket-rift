@@ -123,7 +123,7 @@ def cylinder(bm, matrix, r_bottom, r_top, depth, segments, mat):
     set_material(result['verts'], mat)
 
 
-def box(bm, center, size, rot_z=0.0, mat="Stone_Light", bevel=0.0, extra_rotation=None):
+def box(bm, center, size, rot_z=0.0, mat="Stone_Light", bevel=0.0, extra_rotation=None, bevel_segments=1):
     matrix = Matrix.Translation(center) @ Matrix.Rotation(rot_z, 4, 'Z')
     if extra_rotation is not None:
         matrix = matrix @ extra_rotation
@@ -139,7 +139,7 @@ def box(bm, center, size, rot_z=0.0, mat="Stone_Light", bevel=0.0, extra_rotatio
             for e in v.link_edges:
                 if e not in edges:
                     edges.append(e)
-        bmesh.ops.bevel(bm, geom=list(result['verts']) + edges, offset=bevel, segments=1,
+        bmesh.ops.bevel(bm, geom=list(result['verts']) + edges, offset=bevel, segments=bevel_segments,
                         affect='EDGES', profile=0.5, material=MATERIAL_INDEX[mat])
 
 

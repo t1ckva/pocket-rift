@@ -3,6 +3,7 @@ using Meta.XR.MRUtilityKit;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
+using UnityEngine.XR.Management;
 
 // Тест MR-сцены на ПК без очков.
 // В редакторе без очков или при запуске Windows-сборки с -desktop.
@@ -21,9 +22,14 @@ public class DesktopTestMode : MonoBehaviour
 
     public static bool ShouldUseDesktop()
     {
-        return !XRSettings.isDeviceActive && (Application.isEditor ||
-            Application.platform == RuntimePlatform.WindowsPlayer &&
-            System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-desktop"));
+        if (Application.isEditor)
+        {
+            // Загрузчик XR может быть готов раньше, чем гарнитура получит первый кадр.
+            return !XRSettings.isDeviceActive && XRGeneralSettings.Instance?.Manager?.activeLoader == null;
+        }
+
+        return !XRSettings.isDeviceActive && Application.platform == RuntimePlatform.WindowsPlayer &&
+            System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg == "-desktop");
     }
 
     MRUK roomSource;
@@ -76,7 +82,7 @@ public class DesktopTestMode : MonoBehaviour
     // комната загрузилась - показываем её и встаём в центр
     void OnRoomLoaded()
     {
-        MRUKRoom room = MRUK.Instance.GetCurrentRoom();
+        MRUKRoom room = MRRoomSource.GetLoadedRoom();
         if (room == null)
         {
             return;
@@ -84,9 +90,9 @@ public class DesktopTestMode : MonoBehaviour
 
         roomVisual.CreateMesh(room);
 
-        if (room.FloorAnchor != null)
+        if (room.FloorAnchors.Count > 0)
         {
-            Vector3 center = room.FloorAnchor.transform.position;
+            Vector3 center = room.FloorAnchors[0].transform.position;
             rig.position = new Vector3(center.x, center.y + eyeHeight, center.z);
         }
     }

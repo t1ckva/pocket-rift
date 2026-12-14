@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 // Строительство башен в MR.
 // Карты на левой руке -> курок по карте -> призрак башни на доске -> курок ещё раз = построить.
@@ -54,7 +55,6 @@ public class BuildManager : MonoBehaviour
 
     // карты
     Transform hand;
-    TextMeshPro goldText;
     TextMeshPro waveText;
     WorldButton waveButton;
     List<BuildCard> cards = new List<BuildCard>();
@@ -62,6 +62,9 @@ public class BuildManager : MonoBehaviour
     bool handPinned;
     float handReveal;
     TextMeshPro debugText;
+
+    TextMeshProUGUI goldText;
+    TextMeshProUGUI livesText;
 
     // призрак башни
     GameObject ghost;
@@ -193,7 +196,7 @@ public class BuildManager : MonoBehaviour
             // панель над башней
             BoxCollider box = selected.GetComponent<BoxCollider>();
             Vector3 top = box.bounds.center + board.transform.up * box.bounds.extents.y;
-            panel.position = top + board.transform.up * 0.08f;
+            panel.position = top + board.transform.up * 0.17f;
             UIHelpers.FaceViewer(panel, viewerCamera.transform);
         }
     }
@@ -481,16 +484,51 @@ public class BuildManager : MonoBehaviour
         ring.material.SetColor("_BaseColor", new Color(color.r, color.g, color.b, 1f));
     }
 
+    // Плашка счётчика встроена в панель левого контроллера.
+    TextMeshProUGUI CreateCounter(string name, string texture, Vector3 position, Color color, bool hasIcon)
+    {
+        GameObject root = new GameObject(name, typeof(RectTransform), typeof(Canvas));
+        RectTransform counter = (RectTransform)root.transform;
+        counter.SetParent(hand, false);
+        counter.localPosition = position;
+        counter.localScale = Vector3.one * 0.00029f;
+        counter.sizeDelta = new Vector2(336f, 112f);
+        root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+
+        RawImage badge = new GameObject("Badge", typeof(RectTransform)).AddComponent<RawImage>();
+        badge.transform.SetParent(counter, false);
+        badge.rectTransform.sizeDelta = counter.sizeDelta;
+        badge.texture = Resources.Load<Texture2D>(texture);
+        badge.raycastTarget = false;
+
+        TextMeshProUGUI amount = new GameObject("Amount", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+        amount.transform.SetParent(counter, false);
+        amount.rectTransform.sizeDelta = new Vector2(hasIcon ? 214f : 310f, 82f);
+        amount.rectTransform.anchoredPosition = new Vector2(hasIcon ? -49f : 0f, 0f);
+        amount.alignment = TextAlignmentOptions.Center;
+        amount.fontStyle = FontStyles.Bold;
+        amount.color = color;
+        amount.enableAutoSizing = true;
+        amount.fontSizeMin = 20f;
+        amount.fontSizeMax = 66f;
+        amount.textWrappingMode = TextWrappingModes.NoWrap;
+        amount.raycastTarget = false;
+        return amount;
+    }
+
     // ---------- карты на руке ----------
 
     void CreateHand()
     {
         hand = new GameObject("BuildHand").transform;
-        goldText = UIHelpers.MakeText(hand, "", 0.016f, new Vector3(0f, 0.056f, 0f), goldColor);
-        waveText = UIHelpers.MakeText(hand, "", 0.011f, new Vector3(0f, 0.076f, 0f), Color.white);
+        Shader gloss = Resources.Load<Shader>("PocketRiftGloss");
+        goldText = CreateCounter("GoldCounter", "PocketRiftGoldBadge", new Vector3(-0.054f, 0.069f, 0f), goldColor, true);
+        livesText = CreateCounter("LivesCounter", "PocketRiftLivesBadge", new Vector3(0.054f, 0.069f, 0f), Color.white, true);
+        waveText = UIHelpers.MakeText(hand, "", 0.013f, new Vector3(0f, 0.099f, 0f), Color.white);
+        waveText.outlineWidth = 0.18f;
 
         // кнопка волн под картами
-        waveButton = CreateButton(hand, new Vector3(0f, -0.062f, 0f), new Color(0.55f, 0.2f, 0.18f));
+        waveButton = CreateButton(hand, new Vector3(0f, -0.079f, 0f), new Color(0.06f, 0.44f, 0.50f), gloss: gloss);
         waveButton.onClick = waves.OnWaveButton;
 
         for (int i = 0; i < towers.Length; i++)
@@ -498,26 +536,38 @@ public class BuildManager : MonoBehaviour
             TowerDef def = towers[i];
             Transform cardRoot = new GameObject("Card_" + def.id).transform;
             cardRoot.SetParent(hand, false);
-            float x = (i - (towers.Length - 1) * 0.5f) * cardSpacing;
+            float x = (i - (towers.Length - 1) * 0.5f) * Mathf.Max(0.078f, cardSpacing);
             cardRoot.localPosition = new Vector3(x, 0f, 0f);
 
-            Renderer background = UIHelpers.MakeBox(cardRoot, new Vector3(0.058f, 0.078f, 0.004f), Vector3.zero, def.color, uiMaterial);
+            SolidProfile.RoundedPanel(cardRoot, "CardDepth", new Vector3(0f, -0.002f, 0.003f),
+                new Vector2(0.071f, 0.099f), 0.012f, 0.008f, uiMaterial, new Color(0.055f, 0.05f, 0.10f));
+            Renderer frame = SolidProfile.RoundedPanel(cardRoot, "EnamelFrame", Vector3.zero,
+                new Vector2(0.069f, 0.098f), 0.011f, 0.006f, uiMaterial, def.color, gloss);
+            Renderer background = SolidProfile.RoundedPanel(cardRoot, "GlossyFace", new Vector3(0f, 0f, -0.004f),
+                new Vector2(0.061f, 0.090f), 0.008f, 0.002f, uiMaterial, def.color * 0.42f, gloss);
+            Color plaque = new Color(0.10f, 0.082f, 0.19f);
+            SolidProfile.RoundedPanel(cardRoot, "NamePlate", new Vector3(0f, 0.035f, -0.006f),
+                new Vector2(0.056f, 0.016f), 0.005f, 0.002f, uiMaterial, plaque);
+            SolidProfile.RoundedPanel(cardRoot, "PricePlate", new Vector3(0f, -0.033f, -0.006f),
+                new Vector2(0.051f, 0.021f), 0.006f, 0.002f, uiMaterial, plaque);
 
             // маленькая модель башни на карте
             GameObject mini = Instantiate(def.prefab, cardRoot);
             mini.name = "Mini_" + def.id;
             UIHelpers.MakeVisualOnly(mini, null);
-            UIHelpers.FitModel(mini.transform, cardRoot, 0.042f, new Vector3(0f, 0.004f, -0.016f), Quaternion.Euler(-25f, 35f, 0f));
+            UIHelpers.FitModel(mini.transform, cardRoot, 0.053f, new Vector3(0f, 0.004f, -0.032f), Quaternion.Euler(-19f, 30f, 0f));
 
-            UIHelpers.MakeText(cardRoot, def.label.ToUpper(), 0.0075f, new Vector3(0f, 0.031f, -0.004f), Color.white);
-            TextMeshPro costText = UIHelpers.MakeText(cardRoot, def.costs[0].ToString(), 0.014f, new Vector3(0f, -0.029f, -0.004f), goldColor);
+            UIHelpers.MakeText(cardRoot, def.label.ToUpperInvariant(), 0.009f, new Vector3(0f, 0.035f, -0.008f), Color.white);
+            TextMeshPro costText = UIHelpers.MakeText(cardRoot, def.costs[0].ToString(), 0.022f, new Vector3(0f, -0.033f, -0.008f), goldColor);
 
             BoxCollider box = cardRoot.gameObject.AddComponent<BoxCollider>();
-            box.size = new Vector3(0.058f, 0.078f, 0.014f);
+            box.size = new Vector3(0.069f, 0.098f, 0.050f);
+            box.center = new Vector3(0f, 0f, -0.019f);
 
             BuildCard card = cardRoot.gameObject.AddComponent<BuildCard>();
             card.index = i;
             card.background = background;
+            card.frame = frame;
             card.costText = costText;
             cards.Add(card);
         }
@@ -630,8 +680,9 @@ public class BuildManager : MonoBehaviour
 
     void UpdateCards()
     {
-        goldText.text = "GOLD  " + GoldBank.Gold;
-        waveText.text = "LIVES " + waves.lives + "    WAVE " + waves.currentWave + "/" + waves.totalWaves;
+        goldText.SetText("{0}", GoldBank.Gold);
+        livesText.SetText("{0}/{1}", waves.lives, waves.startLives);
+        waveText.SetText("WAVE {0}/{1}", waves.currentWave, waves.totalWaves);
 
         // кнопка видна между волнами и после конца игры
         if (waves.gameOver)
@@ -646,7 +697,7 @@ public class BuildManager : MonoBehaviour
         else
         {
             waveButton.gameObject.SetActive(true);
-            waveButton.label.text = "NEXT WAVE " + (waves.currentWave + 1);
+            waveButton.label.text = waves.currentWave == 0 ? "START WAVE" : "NEXT WAVE " + (waves.currentWave + 1);
         }
 
         foreach (BuildCard card in cards)
@@ -654,27 +705,12 @@ public class BuildManager : MonoBehaviour
             TowerDef def = towers[card.index];
             bool canBuy = GoldBank.Gold >= def.costs[0];
 
-            // не хватает золота - карта серая
-            if (canBuy)
-            {
-                card.background.material.SetColor("_BaseColor", def.color);
-                card.costText.color = goldColor;
-            }
-            else
-            {
-                card.background.material.SetColor("_BaseColor", Color.Lerp(def.color, Color.gray, 0.75f) * 0.6f);
-                card.costText.color = Color.gray;
-            }
-
-            // выбранная карта чуть больше
-            if (mode == Mode.Dragging && dragIndex == card.index)
-            {
-                card.transform.localScale = Vector3.one * 1.12f;
-            }
-            else
-            {
-                card.transform.localScale = Vector3.one;
-            }
+            bool chosen = mode == Mode.Dragging && dragIndex == card.index;
+            Color accent = canBuy ? def.color : Color.Lerp(def.color, Color.gray, 0.75f);
+            card.frame.sharedMaterial.SetColor("_BaseColor", chosen ? goldColor : accent);
+            card.background.sharedMaterial.SetColor("_BaseColor", accent * (canBuy ? 0.42f : 0.31f));
+            card.costText.color = canBuy ? goldColor : new Color(0.82f, 0.79f, 0.76f);
+            card.transform.localScale = Vector3.one * (chosen ? 1.07f : 1f);
         }
     }
 
@@ -683,32 +719,46 @@ public class BuildManager : MonoBehaviour
     void CreatePanel()
     {
         panel = new GameObject("TowerPanel").transform;
-        UIHelpers.MakeBox(panel, new Vector3(0.13f, 0.115f, 0.004f), new Vector3(0f, 0f, 0.004f), new Color(0.08f, 0.09f, 0.12f), uiMaterial);
-        panelTitle = UIHelpers.MakeText(panel, "", 0.012f, new Vector3(0f, 0.038f, -0.002f), Color.white);
+        UIHelpers.MakeBox(panel, new Vector3(0.223f, 0.188f, 0.005f), new Vector3(0f, 0f, 0.004f), new Color(0.08f, 0.09f, 0.12f), uiMaterial);
+        panelTitle = UIHelpers.MakeText(panel, "", 0.019f, new Vector3(0f, 0.064f, -0.002f), Color.white);
 
-        upgradeButton = CreateButton(panel, new Vector3(0f, 0.004f, -0.004f), new Color(0.16f, 0.45f, 0.24f));
+        upgradeButton = CreateButton(panel, new Vector3(0f, 0.008f, -0.004f), new Color(0.13f, 0.47f, 0.25f), 1.65f);
         upgradeButton.onClick = UpgradeSelected;
 
-        sellButton = CreateButton(panel, new Vector3(0f, -0.034f, -0.004f), new Color(0.5f, 0.2f, 0.17f));
+        sellButton = CreateButton(panel, new Vector3(0f, -0.052f, -0.004f), new Color(0.56f, 0.2f, 0.19f), 1.65f);
         sellButton.onClick = SellSelected;
 
         panel.gameObject.SetActive(false);
     }
 
-    WorldButton CreateButton(Transform parent, Vector3 position, Color color)
+    WorldButton CreateButton(Transform parent, Vector3 position, Color color, float scale = 1f, Shader gloss = null)
     {
         Transform buttonRoot = new GameObject("Button").transform;
         buttonRoot.SetParent(parent, false);
         buttonRoot.localPosition = position;
+        buttonRoot.localScale = Vector3.one * scale;
 
         BoxCollider box = buttonRoot.gameObject.AddComponent<BoxCollider>();
-        box.size = new Vector3(0.115f, 0.032f, 0.012f);
-
         WorldButton button = buttonRoot.gameObject.AddComponent<WorldButton>();
-        button.background = UIHelpers.MakeBox(buttonRoot, new Vector3(0.115f, 0.032f, 0.006f), Vector3.zero, color, uiMaterial);
+        if (gloss != null)
+        {
+            box.size = new Vector3(0.151f, 0.041f, 0.016f);
+            SolidProfile.RoundedPanel(buttonRoot, "WaveButtonBase", new Vector3(0f, -0.002f, 0.002f),
+                new Vector2(0.154f, 0.042f), 0.013f, 0.009f, uiMaterial, new Color(0.032f, 0.10f, 0.14f));
+            SolidProfile.RoundedPanel(buttonRoot, "WaveButtonRim", Vector3.zero,
+                new Vector2(0.151f, 0.040f), 0.012f, 0.006f, uiMaterial, new Color(0.53f, 0.74f, 0.66f), gloss);
+            button.background = SolidProfile.RoundedPanel(buttonRoot, "WaveButtonGloss", new Vector3(0f, 0f, -0.004f),
+                new Vector2(0.143f, 0.033f), 0.009f, 0.002f, uiMaterial, color, gloss);
+        }
+        else
+        {
+            box.size = new Vector3(0.115f, 0.032f, 0.012f);
+            button.background = UIHelpers.MakeBox(buttonRoot, new Vector3(0.115f, 0.032f, 0.006f), Vector3.zero, color, uiMaterial);
+        }
         button.normalColor = color;
         button.hoverColor = Color.Lerp(color, Color.white, 0.3f);
-        button.label = UIHelpers.MakeText(buttonRoot, "", 0.011f, new Vector3(0f, 0f, -0.004f), Color.white);
+        button.label = UIHelpers.MakeText(buttonRoot, "", gloss != null ? 0.014f : 0.011f,
+            new Vector3(0f, 0f, gloss != null ? -0.007f : -0.004f), Color.white);
         button.UpdateColor();
         return button;
     }

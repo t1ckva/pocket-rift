@@ -10,6 +10,12 @@ public class KingTower : MonoBehaviour
     Transform flagR;
     Transform gate;
     Vector3 crownStart;
+    Renderer[] surfaces;
+    MaterialPropertyBlock tint;
+    bool flashing;
+    static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+    const float FlashDuration = 0.28f;
+    float flashTimer;
 
     float shakeTimer;
     bool collapsed;
@@ -25,6 +31,8 @@ public class KingTower : MonoBehaviour
     void Start()
     {
         model = transform.GetChild(0);
+        surfaces = model.GetComponentsInChildren<Renderer>();
+        tint = new MaterialPropertyBlock();
         foreach (Transform part in model.GetComponentsInChildren<Transform>())
         {
             if (part.name == "Crown") crown = part;
@@ -45,6 +53,8 @@ public class KingTower : MonoBehaviour
     public void Hit()
     {
         shakeTimer = 0.35f;
+        flashTimer = FlashDuration;
+        UpdateDamageTint(1f);
         Effects.Burst(GatePoint() + Vector3.up * 0.5f, new Color(1f, 0.35f, 0.3f), 8, 0.12f, 2f);
     }
 
@@ -121,5 +131,24 @@ public class KingTower : MonoBehaviour
         }
 
         model.localPosition = offset;
+
+        if (flashing)
+        {
+            flashTimer = Mathf.Max(0f, flashTimer - Time.deltaTime);
+            UpdateDamageTint(flashTimer / FlashDuration);
+        }
+    }
+
+    void UpdateDamageTint(float strength)
+    {
+        flashing = strength > 0f;
+        Color red = new Color(1f, 0.25f, 0.19f);
+        foreach (Renderer surface in surfaces)
+        {
+            Color original = surface.sharedMaterial.GetColor(BaseColor);
+            surface.GetPropertyBlock(tint);
+            tint.SetColor(BaseColor, Color.Lerp(original, red, strength * 0.58f));
+            surface.SetPropertyBlock(tint);
+        }
     }
 }

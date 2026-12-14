@@ -390,7 +390,7 @@ public static class PocketRiftSetup
         GameObject mapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + "/PocketRift_Map.prefab");
         GameObject map = (GameObject)PrefabUtility.InstantiatePrefab(mapPrefab);
 
-        Light light = Object.FindFirstObjectByType<Light>();
+        Light light = Object.FindAnyObjectByType<Light>();
         light.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
         light.intensity = 1.3f;
         light.shadows = LightShadows.Soft;

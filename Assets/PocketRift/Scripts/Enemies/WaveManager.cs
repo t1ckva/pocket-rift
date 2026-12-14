@@ -41,7 +41,10 @@ public class WaveManager : MonoBehaviour
     bool spawning;
     List<Enemy> pool = new List<Enemy>();
     TextMeshPro bigText;
+    Renderer portal;
+    float portalPulse;
     KingTower kingTower;
+    public float GateSetback { get; private set; }
 
     void OnEnable()
     {
@@ -69,6 +72,11 @@ public class WaveManager : MonoBehaviour
 
     void Update()
     {
+        if (portalPulse > 0f)
+        {
+            portalPulse = Mathf.Max(0f, portalPulse - Time.deltaTime);
+            portal.sharedMaterial.SetColor("_EmissionColor", new Color(0.51f, 0.16f, 0.48f) * (0.23f + portalPulse * 1.8f));
+        }
         // волна закончилась: все вышли и никого не осталось
         if (!Paused && waveRunning && !spawning && Enemy.All.Count == 0)
         {
@@ -180,11 +188,16 @@ public class WaveManager : MonoBehaviour
 
         enemy.gameObject.SetActive(true);
         enemy.Setup(def, healthMultiplier, path, this);
+        if (portal != null)
+        {
+            portalPulse = 0.42f;
+            Effects.Burst(enemy.transform.localPosition + Vector3.up * 0.25f, new Color(1f, 0.48f, 0.13f), 5, 0.07f, 1.2f);
+        }
     }
 
     public void LoseLives(int amount)
     {
-        if (gameOver)
+        if (gameOver || amount <= 0 || lives <= 0)
         {
             return;
         }
@@ -229,17 +242,11 @@ public class WaveManager : MonoBehaviour
 
     Enemy CreateEnemy(EnemyDef def)
     {
-        GameObject obj;
-        if (def.prefab != null)
-        {
-            obj = Instantiate(def.prefab, board.transform);
-        }
-        else
-        {
-            obj = CreatePlaceholder(def);
-        }
+        bool isDragon = def.flying && def.id.Equals("Dragon", System.StringComparison.OrdinalIgnoreCase);
+        GameObject obj = isDragon ? DragonVisual.Create(board.transform, enemyMaterial)
+            : def.prefab != null ? Instantiate(def.prefab, board.transform) : CreatePlaceholder(def);
         obj.name = def.id;
-        if (def.prefab != null)
+        if (isDragon || def.prefab != null)
         {
             obj.AddComponent<EnemyAnimator>();
         }
@@ -281,17 +288,91 @@ public class WaveManager : MonoBehaviour
         return part;
     }
 
+    void CreateSpawnGate()
+    {
+        Transform arch = new GameObject("SpawnGate").transform;
+        arch.SetParent(board.transform, false);
+        Vector3 start = path.GetMapPoint(0);
+        Vector3 direction = path.GetMapPoint(1) - start;
+        direction.y = 0f;
+        arch.localRotation = Quaternion.LookRotation(direction);
+        arch.localPosition = start - direction.normalized * 0.2f;
+
+        Color stone = new Color(0.26f, 0.33f, 0.43f);
+        Color trim = new Color(0.68f, 0.50f, 0.29f);
+        // The masonry body is closed on both faces and around its entire perimeter.
+        SolidProfile.Create(arch, "SealedStoneBody", new Vector3(0f, 0f, -0.17f),
+            ArchOutline(1.19f, 1.25f, -0.06f), 0.65f, enemyMaterial, stone * 0.76f);
+        SolidProfile.Create(arch, "BronzeLining", new Vector3(0f, 0f, 0.16f),
+            ArchOutline(0.88f, 1.25f, 0.04f), 0.20f, enemyMaterial, trim);
+        portal = SolidProfile.Create(arch, "OpaquePortalSeal", new Vector3(0f, 0f, 0.25f),
+            ArchOutline(0.79f, 1.23f, 0.055f), 0.045f, enemyMaterial, new Color(0.09f, 0.047f, 0.14f));
+        portal.sharedMaterial.EnableKeyword("_EMISSION");
+        portal.sharedMaterial.SetColor("_EmissionColor", new Color(0.51f, 0.16f, 0.48f) * 0.23f);
+        Color rune = new Color(0.91f, 0.52f, 0.46f);
+        foreach (float x in new[] { -0.37f, 0f, 0.37f })
+        {
+            float size = x == 0f ? 0.25f : 0.105f;
+            GameObject inlay = CreatePart(arch.gameObject, PrimitiveType.Cube, new Vector3(x, 1.07f, 0.28f),
+                new Vector3(size, size, 0.024f), rune);
+            inlay.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        }
+        for (int row = 0; row < 3; row++)
+        {
+            CreatePart(arch.gameObject, PrimitiveType.Cube, new Vector3(0f, 0.26f + 0.39f * row, -0.50f),
+                new Vector3(2.07f, 0.028f, 0.026f), stone * 0.57f);
+        }
+        CreatePart(arch.gameObject, PrimitiveType.Cube, new Vector3(0f, 0.04f, 0.35f),
+            new Vector3(1.83f, 0.10f, 0.40f), stone);
+
+        foreach (float side in new[] { -1f, 1f })
+        {
+            CreatePart(arch.gameObject, PrimitiveType.Cube, new Vector3(side * 1.05f, 0.14f, 0.11f),
+                new Vector3(0.62f, 0.28f, 0.86f), stone * 0.82f);
+            for (int row = 0; row < 3; row++)
+            {
+                CreatePart(arch.gameObject, PrimitiveType.Cube, new Vector3(side * 1.05f, 0.46f + 0.34f * row, 0.12f),
+                    new Vector3(0.42f, 0.31f, 0.62f), stone * (1f + row * 0.09f));
+            }
+            CreatePart(arch.gameObject, PrimitiveType.Cube, new Vector3(side * 1.05f, 1.19f, 0.12f),
+                new Vector3(0.51f, 0.12f, 0.70f), trim);
+        }
+        for (int i = 1; i < 10; i++)
+        {
+            float angle = i * Mathf.PI / 10f;
+            Vector3 position = new Vector3(1.035f * Mathf.Cos(angle), 1.23f + 1.035f * Mathf.Sin(angle), 0.11f);
+            GameObject block = CreatePart(arch.gameObject, PrimitiveType.Cube, position,
+                new Vector3(i == 5 ? 0.49f : 0.41f, 0.305f, i == 5 ? 0.76f : 0.61f),
+                i == 5 ? trim : stone * (0.95f + i % 3 * 0.12f));
+            block.transform.localRotation = Quaternion.Euler(0f, 0f, angle * Mathf.Rad2Deg);
+        }
+        if (grid != null && grid.EnsureReady()) grid.BlockArea(start, 1.15f);
+    }
+
+    static List<Vector2> ArchOutline(float radius, float springHeight, float bottom)
+    {
+        var points = new List<Vector2> { new Vector2(-radius, bottom), new Vector2(radius, bottom) };
+        for (int step = 0; step <= 16; step++)
+        {
+            float angle = Mathf.PI * step / 16f;
+            points.Add(new Vector2(radius * Mathf.Cos(angle), springHeight + radius * Mathf.Sin(angle)));
+        }
+        return points;
+    }
+
     // королевская башня в конце пути, воротами навстречу мобам
     void CreateKingTower()
     {
         Vector3 end = path.GetMapPoint(path.Count() - 1);
+        Vector3 direction = end - path.GetMapPoint(path.Count() - 2);
+        direction.y = 0f;
+        direction.Normalize();
+        CreateSpawnGate();
         if (kingTowerPrefab != null)
         {
-            Vector3 dir = end - path.GetMapPoint(path.Count() - 2);
-            dir.y = 0f;
-            dir.Normalize();
+            Vector3 dir = direction;
 
-            // башня стоит на поле задней стеной к концу дороги, мобы заходят в ворота
+            // Башня стоит у конца дороги, ворота обращены к мобам.
             Vector3 center = end - dir * 0.95f;
             GameObject model = Instantiate(kingTowerPrefab, board.transform);
             model.name = "KingTower";
@@ -299,6 +380,9 @@ public class WaveManager : MonoBehaviour
             model.transform.localRotation = Quaternion.LookRotation(-dir);
             model.transform.localScale = Vector3.one * 0.8f;
             kingTower = model.GetComponent<KingTower>();
+            Transform gate = System.Array.Find(model.GetComponentsInChildren<Transform>(), part => part.name == "Gate");
+            Vector3 gatePoint = gate != null ? board.transform.InverseTransformPoint(gate.position) : center - dir * 0.65f;
+            GateSetback = Mathf.Max(0f, Vector3.Dot(end - gatePoint, direction));
 
             // под башней строить нельзя
             if (grid != null && grid.EnsureReady())
@@ -309,6 +393,7 @@ public class WaveManager : MonoBehaviour
         }
 
         GameObject tower = new GameObject("KingTower");
+        GateSetback = 0.8f;
         tower.transform.SetParent(board.transform, false);
         tower.transform.localPosition = end;
 

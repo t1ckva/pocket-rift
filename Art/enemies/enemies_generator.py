@@ -1,6 +1,7 @@
 # Генератор мобов для Blender: гоблин, орк, скелет-рыцарь, дракончик, огр.
 # Запуск:
 #   blender -b --factory-startup -P enemies_generator.py -- --out папка
+#   Добавьте --rounded-fbx-only для экспорта скруглённых орка и огра.
 # Размеры в клетках карты (1 = 1 клетка). Моб смотрит вперёд (-Y), ноги стоят на нуле.
 # Каждая часть - отдельный объект с центром в суставе, чтобы её можно было качать кодом:
 #   Goblin_Body, Goblin_Head, Goblin_Arm_L ... (у дракончика ещё _Wing_L, _Wing_R, _Tail).
@@ -14,17 +15,30 @@ from mathutils import Vector, Matrix
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import common
-from common import box
 
 mode, out_dir = common.read_args()
 scene = common.reset_scene()
+rounded_fbx_only = "--rounded-fbx-only" in sys.argv
+round_edges = False
 
 
 # ---------- простые формы ----------
 
+def box(bm, center, size, rot_z=0.0, mat="Stone_Light", bevel=0.0, extra_rotation=None):
+    segments = 1
+    if round_edges:
+        shortest = min(size)
+        bevel = min(max(bevel * 1.18, shortest * 0.19), shortest * 0.34)
+        segments = 3 if shortest >= 0.065 else 2
+    common.box(bm, center, size, rot_z=rot_z, mat=mat, bevel=bevel,
+               extra_rotation=extra_rotation, bevel_segments=segments)
+
+
 def blob(bm, center, radii, mat, segments=8, rings=6):
     # гранёный шар (сплюснутый по радиусам)
     matrix = Matrix.Translation(center) @ Matrix.Diagonal((radii[0], radii[1], radii[2], 1))
+    if round_edges:
+        segments, rings = max(segments, 10), max(rings, 8 if min(radii) >= 0.075 else 6)
     result = bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=rings, radius=1.0, matrix=matrix)
     common.set_material(result['verts'], mat)
 
@@ -38,9 +52,7 @@ def bar(bm, a, b, width, depth, mat):
     # брусок от точки a до точки b (рука, нога, рукоять)
     a = Vector(a)
     b = Vector(b)
-    matrix = Matrix.Translation((a + b) / 2) @ turn_to(b - a) @ Matrix.Diagonal((width, depth, (b - a).length, 1))
-    result = bmesh.ops.create_cube(bm, size=1.0, matrix=matrix)
-    common.set_material(result['verts'], mat)
+    box(bm, (a + b) / 2, (width, depth, (b - a).length), mat=mat, extra_rotation=turn_to(b - a))
 
 
 def cone(bm, base, tip, radius, mat, segments=4):
@@ -48,7 +60,7 @@ def cone(bm, base, tip, radius, mat, segments=4):
     base = Vector(base)
     tip = Vector(tip)
     matrix = Matrix.Translation((base + tip) / 2) @ turn_to(tip - base)
-    common.cylinder(bm, matrix, radius, 0.0, (tip - base).length, segments, mat)
+    common.cylinder(bm, matrix, radius, 0.0, (tip - base).length, max(segments, 8) if round_edges else segments, mat)
 
 
 def tube(bm, a, b, r_a, r_b, mat, segments=6):
@@ -56,7 +68,7 @@ def tube(bm, a, b, r_a, r_b, mat, segments=6):
     a = Vector(a)
     b = Vector(b)
     matrix = Matrix.Translation((a + b) / 2) @ turn_to(b - a)
-    common.cylinder(bm, matrix, r_a, r_b, (b - a).length, segments, mat)
+    common.cylinder(bm, matrix, r_a, r_b, (b - a).length, max(segments, 10) if round_edges else segments, mat)
 
 
 def flat(bm, points, y, thickness, mat):
@@ -505,6 +517,9 @@ MOBS = [
 SPACING = 1.15
 built = []
 for index, (name, build, colors) in enumerate(MOBS):
+    round_edges = name in {"Orc", "Ogre"}
+    if rounded_fbx_only and not round_edges:
+        continue
     # общие цвета + свои, в палитре до 16 штук
     all_colors = dict(COMMON)
     all_colors.update(colors)
@@ -519,11 +534,12 @@ for index, (name, build, colors) in enumerate(MOBS):
     print(name, "частей", len(root.children), "треугольников", common.triangle_count(root), "цветов", len(names))
     built.append((root, names, all_colors))
 
-common.showcase_ground(scene, 8, 3, False)
-common.setup_world_and_sun(scene)
-scene.camera = common.add_camera(scene, (0.0, -7.6, 3.0), (0.1, 0, 0.5), 42)
-common.setup_render(scene, False, 1920, 1080)
-common.save_and_render(scene, out_dir, "Enemies_Final")
+if not rounded_fbx_only:
+    common.showcase_ground(scene, 8, 3, False)
+    common.setup_world_and_sun(scene)
+    scene.camera = common.add_camera(scene, (0.0, -7.6, 3.0), (0.1, 0, 0.5), 42)
+    common.setup_render(scene, False, 1920, 1080)
+    common.save_and_render(scene, out_dir, "Enemies_Final")
 
 # палитра для Unity: у каждого моба своя текстура цветов
 for root, names, colors in built:

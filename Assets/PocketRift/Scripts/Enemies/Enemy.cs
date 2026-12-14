@@ -18,6 +18,8 @@ public class Enemy : MonoBehaviour
     WaveManager waves;
     PathWaypoints path;
     int nextPoint;
+    int lastPoint;
+    Vector3 arrivalPoint;
     // сдвиг вбок от центра дорожки, чтобы мобы не шли одной линией
     float sideOffset;
     float speedMultiplier;
@@ -44,12 +46,24 @@ public class Enemy : MonoBehaviour
         progress = 0f;
         nextPoint = 1;
         sideOffset = Random.Range(-0.35f, 0.35f);
+        float approachOffset = waves.GateSetback + def.size * 0.65f + 0.12f;
+        lastPoint = path.Count() - 1;
+        while (lastPoint > 1)
+        {
+            float length = Vector3.Distance(PointOnPath(lastPoint - 1), PointOnPath(lastPoint));
+            if (approachOffset < length) break;
+            approachOffset -= length;
+            lastPoint--;
+        }
+        arrivalPoint = Vector3.MoveTowards(PointOnPath(lastPoint), PointOnPath(lastPoint - 1), approachOffset);
         speedMultiplier = Random.Range(0.9f, 1.1f);
         slowAmount = 0f;
         slowTimer = 0f;
 
         transform.localPosition = PointOnPath(0);
-        transform.localRotation = Quaternion.identity;
+        Vector3 heading = PointOnPath(1) - transform.localPosition;
+        heading.y = 0f;
+        transform.localRotation = heading.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(heading) : Quaternion.identity;
 
         if (healthBar == null)
         {
@@ -113,7 +127,7 @@ public class Enemy : MonoBehaviour
             }
         }
 
-        Vector3 target = PointOnPath(nextPoint);
+        Vector3 target = nextPoint == lastPoint ? arrivalPoint : PointOnPath(nextPoint);
         float speed = def.speed * speedMultiplier * (1f - slowAmount);
         if (animator != null)
         {
@@ -142,10 +156,10 @@ public class Enemy : MonoBehaviour
         if (Vector3.Distance(newPos, target) < 0.02f)
         {
             nextPoint++;
-            if (nextPoint >= path.Count())
+            if (nextPoint > lastPoint)
             {
-                waves.LoseLives(def.lives);
                 Remove();
+                waves.LoseLives(def.lives);
             }
         }
     }

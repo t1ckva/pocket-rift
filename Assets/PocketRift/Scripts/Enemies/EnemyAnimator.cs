@@ -22,6 +22,8 @@ public class EnemyAnimator : MonoBehaviour
 
     Renderer[] renderers;
     MaterialPropertyBlock block;
+    Color[] baseColors;
+    static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
     bool tinted;
 
     float phase;
@@ -61,6 +63,12 @@ public class EnemyAnimator : MonoBehaviour
         }
         renderers = model.GetComponentsInChildren<Renderer>();
         block = new MaterialPropertyBlock();
+        baseColors = new Color[renderers.Length];
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            renderers[i].GetPropertyBlock(block);
+            baseColors[i] = block.HasColor(BaseColor) ? block.GetColor(BaseColor) : renderers[i].sharedMaterial.GetColor(BaseColor);
+        }
     }
 
     // моба ударили
@@ -153,19 +161,17 @@ public class EnemyAnimator : MonoBehaviour
             tint = Color.Lerp(tint, new Color(1f, 0.45f, 0.4f), hitTimer / HitTime);
         }
 
-        // обычный цвет - сбрасываем, так мобы рисуются быстрее
-        if (tint == Color.white)
+        if (tint == Color.white && !tinted)
         {
-            if (tinted)
-            {
-                foreach (Renderer r in renderers) r.SetPropertyBlock(null);
-                tinted = false;
-            }
             return;
         }
 
-        block.SetColor("_BaseColor", tint);
-        foreach (Renderer r in renderers) r.SetPropertyBlock(block);
-        tinted = true;
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            renderers[i].GetPropertyBlock(block);
+            block.SetColor(BaseColor, baseColors[i] * tint);
+            renderers[i].SetPropertyBlock(block);
+        }
+        tinted = tint != Color.white;
     }
 }
